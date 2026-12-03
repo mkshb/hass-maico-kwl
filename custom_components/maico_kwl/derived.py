@@ -28,6 +28,7 @@ INPUT_RANGES: dict[str, tuple[float, float]] = {
     "temp_air_intake": (-30.0, 120.0),
     "temp_supply_air": (-30.0, 120.0),
     "temp_extract_air": (-30.0, 120.0),
+    "temp_exhaust_air": (-30.0, 120.0),
     "humidity_exhaust": (0.0, 100.0),
     "airflow_supply": (0.0, 1000.0),
     "airflow_exhaust": (0.0, 1000.0),
@@ -67,13 +68,30 @@ MAGNUS_B = 243.12  # degC
 MAGNUS_E0 = 6.112  # hPa
 
 
-def heat_recovery_power(airflow_supply: float, intake: float, supply: float) -> float:
-    """Heat the exchanger adds to the supply air, in W.
+def heat_recovery_power(
+    airflow_supply: float,
+    intake: float,
+    supply: float,
+    airflow_exhaust: float | None = None,
+    extract: float | None = None,
+    exhaust: float | None = None,
+) -> float:
+    """Heat the exchanger passes from the extract to the supply air, in W.
+
+    The mean of what the supply air gains and what the extract air gives off.
+    The supply side alone runs high: its air is measured after the fan, and
+    on a cold day the extract air condenses in the exchanger, which warms the
+    supply air without showing in the extract temperatures. Without the
+    exhaust side registers, the supply side alone.
 
     Negative while the exchanger cools the supply air (e.g. in summer), which is
     kept on purpose instead of clamping to zero.
     """
-    return round(airflow_supply * AIR_HEAT_CAPACITY * (supply - intake))
+    gained = airflow_supply * AIR_HEAT_CAPACITY * (supply - intake)
+    if airflow_exhaust is None or extract is None or exhaust is None:
+        return round(gained)
+    given_off = airflow_exhaust * AIR_HEAT_CAPACITY * (extract - exhaust)
+    return round((gained + given_off) / 2)
 
 
 def heat_recovery_efficiency(
@@ -167,7 +185,7 @@ class RecoveryIntegrator:
         counts: bool,
         max_gap: timedelta,
     ) -> float:
-        """Take a reading (HEAT_RECOVERY_SOURCES); return the energy since the last."""
+        """Take a reading (recovery_sources); return the energy since the last."""
         if numbers is None or not counts:
             self._last = None  # a gap: start over with the next reading
             return 0.0
@@ -256,6 +274,7 @@ def coefficient_of_performance(heat_power: float, power: float) -> float | None:
 # problem: the meter may report only every few minutes.
 HEATER_CHECK_DELAY = timedelta(minutes=5)
 
+
 @dataclass(frozen=True)
 class DerivedDef:
     """A sensor computed from one or more registers."""
@@ -268,9 +287,28 @@ class DerivedDef:
     state_class: str | None = "measurement"
     precision: int | None = None
     entity_category: str | None = None
+    # Registers that are used, in this order after the sources, when the unit
+    # has all of them; the entity is created without them as well.
+    optional_sources: tuple[str, ...] = ()
+
+    def sources_for(self, present: Collection[str]) -> tuple[str, ...]:
+        """The registers this value is computed from on a unit."""
+        optional = self.optional_sources
+        if optional and all(key in present for key in optional):
+            return self.sources + optional
+        return self.sources
 
 
+# Supply side of the heat recovery, needed; exhaust side, used when present.
 HEAT_RECOVERY_SOURCES = ("airflow_supply", "temp_air_intake", "temp_supply_air")
+HEAT_RELEASE_SOURCES = ("airflow_exhaust", "temp_extract_air", "temp_exhaust_air")
+
+
+def recovery_sources(present: Collection[str]) -> tuple[str, ...]:
+    """The registers the heat recovery power is computed from on a unit."""
+    if all(key in present for key in HEAT_RELEASE_SOURCES):
+        return HEAT_RECOVERY_SOURCES + HEAT_RELEASE_SOURCES
+    return HEAT_RECOVERY_SOURCES
 
 DERIVED_SENSORS: list[DerivedDef] = [
     DerivedDef(
@@ -280,6 +318,7 @@ DERIVED_SENSORS: list[DerivedDef] = [
         unit="W",
         device_class="power",
         precision=0,
+        optional_sources=HEAT_RELEASE_SOURCES,
     ),
     DerivedDef(
         "heat_recovery_efficiency",

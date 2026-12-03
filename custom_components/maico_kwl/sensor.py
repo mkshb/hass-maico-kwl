@@ -30,6 +30,7 @@ from .derived import (
     RecoveryIntegrator,
     max_energy_gap,
     recovery_counts,
+    recovery_sources,
 )
 from .entity import (
     MaicoDerivedEntity,
@@ -268,7 +269,9 @@ class MaicoDerivedSensor(MaicoDerivedEntity, SensorEntity):
         entry: MaicoConfigEntry,
         derived: DerivedDef,
     ) -> None:
-        super().__init__(coordinator, entry, derived.key, derived.sources)
+        super().__init__(
+            coordinator, entry, derived.key, derived.sources_for(coordinator.present)
+        )
         self._derived = derived
         self._attr_native_unit_of_measurement = derived.unit
         if derived.device_class:
@@ -365,7 +368,10 @@ class MaicoHeatRecoveryEnergySensor(MaicoDerivedEntity, RestoreSensor):
         self, coordinator: MaicoCoordinator, entry: MaicoConfigEntry
     ) -> None:
         super().__init__(
-            coordinator, entry, "heat_recovery_energy", HEAT_RECOVERY_SOURCES
+            coordinator,
+            entry,
+            "heat_recovery_energy",
+            recovery_sources(coordinator.present),
         )
         self._energy = 0.0  # kWh
         self._integrator = RecoveryIntegrator()

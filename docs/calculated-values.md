@@ -23,7 +23,7 @@ registers themselves still show what the unit reports.
 
 | Sensor | Calculation |
 |--------|-------------|
-| *Heat recovery power* (W), estimated | Supply airflow (653) × 0.34 Wh/(m³·K) × (supply air (704) − air intake temperature (703)). Negative while the exchanger cools the supply air; the value is not clamped. Since the supply air is measured after the fan and any heater, their heat is included. The *Heat recovery energy* sensor below adds it up. |
+| *Heat recovery power* (W), estimated | The mean of the heat the supply air gains, supply airflow (653) × 0.34 Wh/(m³·K) × (supply air (704) − air intake (703)), and the heat the extract air gives off, exhaust airflow (654) × 0.34 Wh/(m³·K) × (extract air (705) − exhaust air (706)). The supply side alone runs high: the supply air is measured after the fan and any heater, and on cold days the extract air condenses in the exchanger, which warms the supply air without showing in the extract temperatures. Without the exhaust side registers, the supply side alone. Negative while the exchanger cools the supply air; the value is not clamped. The *Heat recovery energy* sensor below adds it up. |
 | *Heat recovery energy* (kWh), estimated | The estimated heat recovery power integrated between polls (trapezoidal rule), as a total that only increases: negative power counts as 0. See [Heat recovery energy](#heat-recovery-energy). |
 | *Heat recovery efficiency* (%) | (supply air − air intake) / (extract air (705) − air intake), the temperature efficiency of the exchanger. Unknown while extract and intake air are less than 5 K apart. Close to 0 while the summer bypass is open; fan heat can push it slightly above 100. A slow decline in winter hints at a dirty exchanger or a leaking bypass damper. |
 | *Airflow imbalance* (m³/h) | Supply minus exhaust airflow (653 − 654, diagnostic). Positive: more air goes in. A lasting deviation hints at a clogged filter on one side or a calibration that is off. |
@@ -49,9 +49,9 @@ Limits of the calculation:
   heater, ZP1) is not selected. One that is in use but missing from a poll counts as on.
 - A failed poll is no reading: the power is integrated between the readings before and after it,
   as long as the gap rule above allows it. The interval across a restart is never counted.
-- *Heat recovery power* is measured after the fan and any heater, so it still includes their heat.
-  The energy total leaves out the readings with the bypass open or a heater on, but fan heat during
-  the counted readings stays in it.
+- *Heat recovery power* takes the mean of both sides of the exchanger, so half of the fan and
+  heater heat on the supply side is still in it. The energy total leaves out the readings with the
+  bypass open or a heater on.
 
 ## Filter due and next change
 

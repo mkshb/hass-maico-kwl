@@ -79,7 +79,7 @@ DEFAULT_REGISTERS: dict[int, int] = {
     703: 0xFFCE,  # -5.0 degC
     704: 180,
     705: 220,
-    706: 10,
+    706: 0xFFF3,  # -1.3 degC: both sides of the exchanger pass 1173 W
     750: 45,  # humidity is not scaled on this unit
     800: 1,
     801: 1,

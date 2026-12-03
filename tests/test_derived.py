@@ -33,6 +33,26 @@ async def _refresh(hass: HomeAssistant, entry) -> None:
     await hass.async_block_till_done()
 
 
+def test_heat_recovery_power_from_both_sides() -> None:
+    """The mean of the heat the supply air gains and the extract air gives off."""
+    # DEV, 2026-12-03: 785 W gained, 638 W given off.
+    assert derived.heat_recovery_power(135, 5.4, 22.5, 135, 23.5, 9.6) == 711
+    assert derived.recovery_sources({"airflow_supply"}) == derived.HEAT_RECOVERY_SOURCES
+    every = set(derived.HEAT_RECOVERY_SOURCES + derived.HEAT_RELEASE_SOURCES)
+    assert len(derived.recovery_sources(every)) == 6
+
+
+async def test_heat_recovery_power_without_exhaust_side(
+    hass: HomeAssistant, device: FakeDevice, config_entry
+) -> None:
+    """A unit without exhaust air temperature: the supply side alone."""
+    device.absent.add(706)
+    device.registers[704] = 200  # 20.0 degC: 150 * 0.34 * 25 K
+    await setup_entry(hass, config_entry)
+    power = hass.states.get(entity_id(hass, config_entry, "sensor", "heat_recovery_power"))
+    assert power.state == "1275"
+
+
 def test_heat_recovery_power() -> None:
     # Values from PR #2: the vendor app showed 236 W.
     assert derived.heat_recovery_power(122, 16.7, 22.4) == 236
@@ -182,11 +202,13 @@ async def test_heat_recovery_energy(
     assert _energy(hass, config_entry) == pytest.approx(1173 / 12 / 1000, abs=0.001)
 
     device.registers[704] = device.registers[703]  # supply = intake: 0 W
+    device.registers[706] = device.registers[705]  # exhaust = extract: 0 W
     freezer.tick(timedelta(minutes=5))
     await _refresh(hass, config_entry)  # ramp 1173 W -> 0 W: half of it
     assert _energy(hass, config_entry) == pytest.approx(1.5 * 1173 / 12 / 1000, abs=0.001)
 
     device.registers[704] = 0xFFC4  # -6.0 degC: cooling, counts as 0 W
+    device.registers[706] = 230  # 23.0 degC: the extract air gains heat
     freezer.tick(timedelta(minutes=5))
     await _refresh(hass, config_entry)
     assert _energy(hass, config_entry) == pytest.approx(1.5 * 1173 / 12 / 1000, abs=0.001)
@@ -224,6 +246,7 @@ async def test_heat_recovery_energy_ignores_a_failed_poll(
 
     device.online = True
     device.registers[704] = device.registers[703]  # supply = intake: 0 W
+    device.registers[706] = device.registers[705]  # exhaust = extract: 0 W
     freezer.tick(timedelta(minutes=4))
     await _refresh(hass, config_entry)
     assert _energy(hass, config_entry) == pytest.approx(
@@ -294,6 +317,7 @@ async def test_heat_recovery_energy_skips_impossible_power(
     hass: HomeAssistant, device: FakeDevice, config_entry, freezer
 ) -> None:
     """300 m3/h and 125 K give 12.75 kW: within the ranges, but no measurement."""
+    device.absent.add(706)  # supply side only
     await setup_entry(hass, config_entry)
     device.registers[653] = 300
     device.registers[704] = 1200  # 120 degC
@@ -401,6 +425,7 @@ async def test_heat_recovery_energy_needs_spread(
     assert _energy(hass, config_entry) == 0.0
 
     device.registers[703] = 170  # 17.0 degC: 5 K, 3 K warmer: 153 W
+    device.registers[706] = 190  # 19.0 degC: 3 K cooler: 151 W, mean 152 W
     await _poll(hass, config_entry, freezer, 2)
     assert _energy(hass, config_entry) == pytest.approx(153 / 12 / 1000, abs=0.001)
 

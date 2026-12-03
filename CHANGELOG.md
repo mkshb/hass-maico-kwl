@@ -30,9 +30,20 @@ kWh, and whether a PTC heater really heats.
   factor as well. *Energy today* compares the heat recovered today with the electricity of the
   ventilation and, if one ran, of a heater, with today's factor.
 
+### What changed
+
+- **Heat recovery power from both sides of the exchanger.** It is now the mean of the heat the
+  supply air gains and the heat the extract air gives off. The supply side alone ran high: the
+  supply air is measured after the fan, and on cold days condensation in the exchanger warms it
+  without showing in the extract temperatures. On a test unit at 5 °C outside the supply side gave
+  785 W, the extract side 638 W, so the new value of 711 W is about 9 % lower. *Heat recovery
+  energy*, the COP and the annual performance factor go down by as much. Units without an exhaust
+  air temperature keep the supply side. *Heat recovery efficiency* is unchanged.
+
 ### Do I need to do anything?
 
-- **Update and restart**, then reload the dashboard in the browser once.
+- **Update and restart**, then reload the dashboard in the browser once. The heat recovery energy
+  keeps its total and counts on with the new power.
 - **Have a meter of the unit's power draw?** Pick its sensors under **Configure**. The values
   start with the setup: the annual performance factor covers the time since then.
 

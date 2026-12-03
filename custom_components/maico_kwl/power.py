@@ -49,6 +49,7 @@ from .derived import (
     max_energy_gap,
     performance_factor,
     recovery_counts,
+    recovery_sources,
     specific_fan_power,
     valid_input,
 )
@@ -345,7 +346,7 @@ class PowerMeter:
             return
         energy = self._recovery.add(
             now,
-            self._numbers(HEAT_RECOVERY_SOURCES),
+            self._numbers(recovery_sources(self.coordinator.present)),
             recovery_counts(self.coordinator.present, self.coordinator.data or {}),
             max_energy_gap(self.coordinator.update_interval),
         )
@@ -407,7 +408,7 @@ class PowerMeter:
     @property
     def coefficient_of_performance(self) -> float | None:
         """Recovered heat per W, None while the supply air is heated otherwise."""
-        numbers = self._numbers(HEAT_RECOVERY_SOURCES)
+        numbers = self._numbers(recovery_sources(self.coordinator.present))
         if self.power is None or numbers is None or self.heating:
             return None
         if not recovery_counts(self.coordinator.present, self.coordinator.data or {}):

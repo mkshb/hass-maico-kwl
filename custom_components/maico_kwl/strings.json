@@ -575,6 +575,9 @@
       },
       "annual_performance_factor": {
         "name": "Annual performance factor"
+      },
+      "filter_resistance": {
+        "name": "Filter resistance"
       }
     },
     "switch": {

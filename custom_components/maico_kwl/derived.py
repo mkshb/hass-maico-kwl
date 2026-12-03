@@ -8,9 +8,11 @@ when all of them are present, and ``compute`` gets their values in that order.
 from __future__ import annotations
 
 import math
+from collections import deque
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Any
 
 # Volumetric heat capacity of air in Wh/(m3*K). The airflow is reported in m3/h,
 # so P[W] = flow[m3/h] * 0.34 * dT[K].
@@ -242,7 +244,7 @@ def specific_fan_power(
     airflow = (airflow_supply + airflow_exhaust) / 2
     if airflow < MIN_SPI_AIRFLOW:
         return None
-    return round(power / airflow, 3)
+    return power / airflow
 
 
 def coefficient_of_performance(heat_power: float, power: float) -> float | None:
@@ -250,6 +252,89 @@ def coefficient_of_performance(heat_power: float, power: float) -> float | None:
     if power < MIN_COP_POWER:
         return None
     return round(heat_power / power, 1)
+
+
+# A filter change: the remaining days of a filter jump up by at least this.
+FILTER_RESET_DAYS = 7
+# A ventilation level must run this long before its specific fan power is
+# sampled: the fans settle and the meter catches up.
+FILTER_SETTLE_TIME = timedelta(minutes=5)
+# Samples per level that make its reference (with polls every 30 s about
+# 15 minutes at that level), and the latest ones compared with it.
+FILTER_BASELINE_SAMPLES = 30
+FILTER_RECENT_SAMPLES = 30
+FILTER_MIN_RECENT = 10
+
+
+class FilterResistance:
+    """How much more power the fans need than after the last filter change.
+
+    The fans hold the airflow, so a filter that clogs makes them draw more
+    power for the same air: the specific fan power rises. Per ventilation
+    level, the first samples after a filter change are the reference; the
+    mean of the latest samples at that level is compared with it, in %.
+    """
+
+    def __init__(self, stored: Mapping[str, Any] | None = None) -> None:
+        stored = stored or {}
+        since = stored.get("since")
+        self.since: str | None = since if isinstance(since, str) else None
+        # Per level: [sum, count] of the reference samples.
+        self._baselines: dict[str, list[float]] = {}
+        for level, pair in (stored.get("baselines") or {}).items():
+            if (
+                isinstance(pair, list)
+                and len(pair) == 2
+                and all(isinstance(x, (int, float)) for x in pair)
+            ):
+                self._baselines[level] = [float(pair[0]), float(pair[1])]
+        self._recent: dict[str, deque[float]] = {}
+        value = stored.get("value")
+        self.value: float | None = value if isinstance(value, (int, float)) else None
+        level = stored.get("level")
+        self.level: str | None = level if isinstance(level, str) else None
+
+    def reset(self, since: str) -> None:
+        """A new filter: learn the references anew."""
+        self.since = since
+        self._baselines.clear()
+        self._recent.clear()
+        self.value = None
+        self.level = None
+
+    def add(self, level: str, spi: float) -> None:
+        """A sample of the specific fan power at a settled level."""
+        pair = self._baselines.setdefault(level, [0.0, 0.0])
+        if pair[1] < FILTER_BASELINE_SAMPLES:
+            pair[0] += spi
+            pair[1] += 1
+        recent = self._recent.setdefault(level, deque(maxlen=FILTER_RECENT_SAMPLES))
+        recent.append(spi)
+        total, count = pair
+        if count < FILTER_BASELINE_SAMPLES or len(recent) < FILTER_MIN_RECENT:
+            return
+        baseline = total / count
+        if baseline <= 0:
+            return
+        current = sum(recent) / len(recent)
+        self.value = round((current / baseline - 1) * 100, 1)
+        self.level = level
+
+    def baselines(self) -> dict[str, float]:
+        """The finished reference SPI per level."""
+        return {
+            level: round(total / count, 3)
+            for level, (total, count) in self._baselines.items()
+            if count >= FILTER_BASELINE_SAMPLES
+        }
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "since": self.since,
+            "baselines": {level: list(pair) for level, pair in self._baselines.items()},
+            "value": self.value,
+            "level": self.level,
+        }
 
 
 @dataclass(frozen=True)

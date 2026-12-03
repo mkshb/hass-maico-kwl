@@ -6,8 +6,9 @@ the polled registers that gives the specific fan power (SPI) and the
 coefficient of performance (COP) of the heat recovery. The energy the unit
 draws is split into ventilation energy and heating energy (while a heater may
 be on), and the recovered heat over the ventilation energy of the running
-calendar year is the annual performance factor. The totals are kept in a
-store of their own.
+calendar year is the annual performance factor. The rise of the specific fan
+power since the last filter change is the filter resistance. The totals are
+kept in a store of their own.
 """
 
 from __future__ import annotations
@@ -36,9 +37,14 @@ from homeassistant.util.unit_conversion import EnergyConverter, PowerConverter
 
 from .const import DOMAIN
 from .coordinator import MaicoCoordinator
+from .register_defs import REGISTERS_BY_KEY
 from .derived import (
+    FILTER_DUE,
+    FILTER_RESET_DAYS,
+    FILTER_SETTLE_TIME,
     HEAT_RECOVERY_SOURCES,
     MAX_UNIT_POWER,
+    FilterResistance,
     RecoveryIntegrator,
     coefficient_of_performance,
     heat_recovery_power,
@@ -135,6 +141,11 @@ class PowerMeter:
         self.year_recovered_energy = 0.0
         self.year_ventilation_energy = 0.0
         self._recovery = RecoveryIntegrator()
+        # Filter resistance, the last remaining days per filter (to see a
+        # filter change) and the running level with the time it started.
+        self._filter = FilterResistance()
+        self._filter_remaining: dict[str, float] = {}
+        self._level: tuple[str, datetime] | None = None
 
     @staticmethod
     def storage_key(entry_id: str) -> str:
@@ -160,8 +171,10 @@ class PowerMeter:
             energy = energy_in_kwh(self._hass.states.get(self.energy_entity))
             self._last_energy = None if energy is None else (now, energy)
         self._heating_seen = self.heating
-        # The first poll ran before: its reading starts the recovered heat.
+        # The first poll ran before: its reading starts the recovered heat,
+        # the filter and level tracking.
         self._add_recovered(now)
+        self._track_filter(now)
         sources = [e for e in (self.power_entity, self.energy_entity) if e]
         self._unsubscribe.append(
             async_track_state_change_event(self._hass, sources, self._handle_source)
@@ -190,6 +203,16 @@ class PowerMeter:
                 stored, "year_ventilation_energy"
             )
         self._roll_year()
+        filter_data = stored.get("filter")
+        if isinstance(filter_data, dict):
+            self._filter = FilterResistance(filter_data)
+        remaining = stored.get("filter_remaining")
+        if isinstance(remaining, dict):
+            self._filter_remaining = {
+                key: float(value)
+                for key, value in remaining.items()
+                if isinstance(value, (int, float))
+            }
 
     def _data(self) -> dict[str, Any]:
         return {
@@ -198,6 +221,8 @@ class PowerMeter:
             "year": self.year,
             "year_recovered_energy": self.year_recovered_energy,
             "year_ventilation_energy": self.year_ventilation_energy,
+            "filter": self._filter.as_dict(),
+            "filter_remaining": self._filter_remaining,
         }
 
     def _save(self) -> None:
@@ -238,6 +263,7 @@ class PowerMeter:
         self._roll_year()
         self._add_recovered(now)
         self._integrate_power(now)
+        self._track_filter(now)
         self._notify()
 
     # --- Energy split --------------------------------------------------------
@@ -362,6 +388,65 @@ class PowerMeter:
         if not recovery_counts(self.coordinator.present, self.coordinator.data or {}):
             return None
         return coefficient_of_performance(heat_recovery_power(*numbers), self.power)
+
+    # --- Filter resistance -----------------------------------------------------
+
+    def _track_filter(self, now: datetime) -> None:
+        """See filter changes and sample the SPI once a level has settled."""
+        data = self.coordinator.data or {}
+        changed = False
+        for _key, source in FILTER_DUE:
+            value = data.get(source)
+            if source not in self.coordinator.present or not isinstance(
+                value, (int, float)
+            ):
+                continue
+            last = self._filter_remaining.get(source)
+            if last is not None and value >= last + FILTER_RESET_DAYS:
+                self._filter.reset(now.isoformat())
+            if last != value:
+                self._filter_remaining[source] = float(value)
+                changed = True
+        if self._filter.since is None:
+            self._filter.reset(now.isoformat())  # learn from now on
+            changed = True
+        if changed:
+            self._save()
+        level = self._running_level()
+        if level is None or self.power is None or self.heating:
+            self._level = None
+            return
+        if self._level is None or self._level[0] != level:
+            self._level = (level, now)
+            return
+        if now - self._level[1] < FILTER_SETTLE_TIME:
+            return
+        if (spi := self.specific_fan_power) is not None:
+            self._filter.add(level, spi)
+            self._save()
+
+    def _running_level(self) -> str | None:
+        """The ventilation level the unit runs, None while off or unknown."""
+        if "current_vent_level" not in self.coordinator.present:
+            return None
+        raw = (self.coordinator.data or {}).get("current_vent_level")
+        if not isinstance(raw, (int, float)):
+            return None
+        level = REGISTERS_BY_KEY["current_vent_level"].label_for(int(raw))
+        return None if level in (None, "off") else level
+
+    @property
+    def filter_resistance(self) -> float | None:
+        """Rise of the SPI since the last filter change, in %."""
+        return self._filter.value
+
+    def filter_details(self) -> dict[str, Any]:
+        """When the references were learned, the level and the references."""
+        return {
+            "since": self._filter.since,
+            "level": self._filter.level,
+            "baselines": self._filter.baselines(),
+        }
 
     def diagnostics(self) -> dict[str, Any]:
         """The meter's state for the diagnostics download."""

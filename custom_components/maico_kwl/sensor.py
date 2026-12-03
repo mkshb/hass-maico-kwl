@@ -70,7 +70,9 @@ METER_SENSORS: list[MeterSensorDef] = [
     MeterSensorDef(
         "specific_fan_power",
         SPI_SOURCES,
-        lambda meter: meter.specific_fan_power,
+        lambda meter: (
+            None if (spi := meter.specific_fan_power) is None else round(spi, 3)
+        ),
         # The card shows the meter's power next to it.
         lambda meter: {"power_entity": meter.power_entity, "heating": meter.heating},
         unit="Wh/m³",
@@ -111,6 +113,14 @@ METER_SENSORS: list[MeterSensorDef] = [
         lambda meter: meter.year_totals(),
         needs_power=False,
         precision=1,
+    ),
+    MeterSensorDef(
+        "filter_resistance",
+        ("current_vent_level", *SPI_SOURCES),
+        lambda meter: meter.filter_resistance,
+        lambda meter: meter.filter_details(),
+        unit="%",
+        precision=0,
     ),
 ]
 

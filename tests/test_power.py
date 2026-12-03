@@ -376,3 +376,86 @@ async def test_year_totals_are_stored(
     assert await hass.config_entries.async_reload(config_entry.entry_id)
     await hass.async_block_till_done()
     assert _state(hass, config_entry, "annual_performance_factor").state == before
+
+
+# --- Filter resistance ---------------------------------------------------------
+
+
+def test_filter_resistance_compares_with_the_reference() -> None:
+    tracker = derived.FilterResistance()
+    tracker.reset("2026-12-03T10:00:00+00:00")
+    for _ in range(derived.FILTER_BASELINE_SAMPLES):
+        tracker.add("nominal", 0.25)
+    assert tracker.value == 0.0
+    assert tracker.baselines() == {"nominal": 0.25}
+    for _ in range(derived.FILTER_RECENT_SAMPLES):
+        tracker.add("nominal", 0.275)
+    assert tracker.value == 10.0
+    assert tracker.level == "nominal"
+
+    tracker.add("reduced", 0.2)  # no reference for this level yet
+    assert tracker.level == "nominal"
+
+    restored = derived.FilterResistance(tracker.as_dict())
+    assert restored.value == 10.0
+    assert restored.baselines() == {"nominal": 0.25}
+    restored.reset("2027-01-01T00:00:00+00:00")
+    assert restored.value is None
+    assert restored.baselines() == {}
+
+
+async def _polls(hass: HomeAssistant, entry, freezer, count: int) -> None:
+    for _ in range(count):
+        freezer.tick(timedelta(seconds=30))
+        await _refresh(hass, entry)
+
+
+async def test_filter_resistance(
+    hass: HomeAssistant, device: FakeDevice, config_entry, freezer
+) -> None:
+    hass.states.async_set(POWER, "40", WATT)
+    await _setup(hass, config_entry)
+    sensor = _state(hass, config_entry, "filter_resistance")
+    assert sensor.state == STATE_UNKNOWN
+    assert sensor.attributes["unit_of_measurement"] == "%"
+    assert sensor.attributes["since"] is not None
+
+    # The level settles for 5 minutes, then 30 samples make the reference.
+    await _polls(hass, config_entry, freezer, 10 + derived.FILTER_BASELINE_SAMPLES)
+    sensor = _state(hass, config_entry, "filter_resistance")
+    assert float(sensor.state) == 0.0
+    assert sensor.attributes["level"] == "nominal"
+    assert sensor.attributes["baselines"] == {
+        "nominal": pytest.approx(40 / MEAN_AIRFLOW, abs=0.001)
+    }
+
+    hass.states.async_set(POWER, "44", WATT)  # the filter clogs: 10 % more
+    await _polls(hass, config_entry, freezer, derived.FILTER_RECENT_SAMPLES)
+    assert float(_state(hass, config_entry, "filter_resistance").state) == 10.0
+
+    # No samples while a heater is on.
+    device.registers[803] = 1
+    hass.states.async_set(POWER, "1200", WATT)
+    await _polls(hass, config_entry, freezer, 20)
+    assert float(_state(hass, config_entry, "filter_resistance").state) == 10.0
+
+    # A new filter: the remaining days jump up, the reference starts over.
+    device.registers[803] = 0
+    device.registers[655] = 365
+    await _refresh(hass, config_entry)
+    sensor = _state(hass, config_entry, "filter_resistance")
+    assert sensor.state == STATE_UNKNOWN
+    assert sensor.attributes["baselines"] == {}
+
+
+async def test_filter_resistance_waits_for_a_settled_level(
+    hass: HomeAssistant, device: FakeDevice, config_entry, freezer
+) -> None:
+    hass.states.async_set(POWER, "40", WATT)
+    await _setup(hass, config_entry)
+    for level in (2, 3) * 10:  # the level changes every 2.5 minutes
+        device.registers[650] = level
+        await _polls(hass, config_entry, freezer, 5)
+    meter = config_entry.runtime_data.meter
+    assert meter.filter_details()["baselines"] == {}
+    assert meter._filter._baselines == {}

@@ -126,6 +126,9 @@
       },
       "annual_performance_factor": {
         "default": "mdi:chart-line"
+      },
+      "filter_resistance": {
+        "default": "mdi:air-filter"
       }
     },
     "switch": {

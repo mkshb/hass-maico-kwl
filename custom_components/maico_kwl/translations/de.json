@@ -575,6 +575,9 @@
       },
       "annual_performance_factor": {
         "name": "Jahresarbeitszahl"
+      },
+      "filter_resistance": {
+        "name": "Filterwiderstand"
       }
     },
     "switch": {

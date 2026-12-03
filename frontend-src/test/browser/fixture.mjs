@@ -96,3 +96,30 @@ export const THEMES = {
 
 // Heat recovered today, as the recorder statistics report it.
 export const ENERGY_TODAY_KWH = 12.4;
+
+// The unit's own power meter (integration option): its values and the power
+// sensor of the meter, which the SPI sensor names.
+export const METER_POWER = "sensor.kwl_power";
+
+export function meterStates() {
+  return {
+    coefficient_of_performance: { state: "23.8", precision: 1 },
+    specific_fan_power: {
+      state: "0.237", unit: "Wh/m³", precision: 2,
+      attributes: { power_entity: METER_POWER, heating: false },
+    },
+    ventilation_energy: { state: "61.2", unit: "kWh", precision: 2 },
+    heating_energy: { state: "0.0", unit: "kWh", precision: 2 },
+    annual_performance_factor: {
+      state: "17.8", precision: 1,
+      attributes: { year: 2026, recovered_energy: 1089.4, ventilation_energy: 61.2, today: 18.8 },
+    },
+  };
+}
+
+export const METER_SOURCES = {
+  [METER_POWER]: { name: "KWL power", state: "38", unit: "W", precision: 0 },
+};
+
+// Today's change of the meter's counters, by translation_key.
+export const METER_ENERGY_TODAY = { ventilation_energy: 0.66, heating_energy: 0 };

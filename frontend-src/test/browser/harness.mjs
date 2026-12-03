@@ -12,7 +12,16 @@ import { fileURLToPath } from "node:url";
 
 import { chromium, webkit } from "playwright";
 
-import { ENERGY_TODAY_KWH, FIXED_TIME, SOURCES, THEMES, unitStates } from "./fixture.mjs";
+import {
+  ENERGY_TODAY_KWH,
+  FIXED_TIME,
+  METER_ENERGY_TODAY,
+  METER_SOURCES,
+  SOURCES,
+  THEMES,
+  meterStates,
+  unitStates,
+} from "./fixture.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const ROOT = join(HERE, "..", "..", "..");
@@ -79,8 +88,9 @@ export async function closeBrowser() {
  * states (patch by translation_key; null removes an entity), config,
  * energyToday (kWh, undefined = no statistics), failServices, devices,
  * sources (friendly names of the bus source entities), reducedMotion,
- * failDelay (ms before a refused call fails). A states key "key@name" adds
- * the same kind of entity again, e.g. for a second unit.
+ * failDelay (ms before a refused call fails), meter (the unit's own power
+ * meter, with meterEnergy: today's change of its counters by key). A states
+ * key "key@name" adds the same kind of entity again, e.g. for a second unit.
  */
 export async function openCard(options = {}) {
   const ctx = await context_();
@@ -99,7 +109,7 @@ export async function openCard(options = {}) {
   page.on("console", onConsole);
 
   const theme = options.theme ?? "light";
-  const states = unitStates(FIXED_TIME);
+  const states = { ...unitStates(FIXED_TIME), ...(options.meter ? meterStates() : {}) };
   for (const [key, spec] of Object.entries(options.states ?? {})) {
     states[key] = spec === null ? null : { ...states[key], ...spec };
   }
@@ -110,12 +120,13 @@ export async function openCard(options = {}) {
     width: options.width ?? 460,
     language: options.language ?? "en",
     states,
-    sources: options.sources ?? SOURCES,
+    sources: { ...(options.sources ?? SOURCES), ...(options.meter ? METER_SOURCES : {}) },
     labels: LABELS,
     attributeLabels: ATTRIBUTE_LABELS,
     devices: options.devices ?? { unit: { id: "unit", name: "Maico KWL", name_by_user: null } },
     config: options.config ?? {},
     energyToday: "energyToday" in options ? options.energyToday : ENERGY_TODAY_KWH,
+    meterEnergy: options.meterEnergy ?? (options.meter ? METER_ENERGY_TODAY : {}),
     failServices: options.failServices ?? false,
     failDelay: options.failDelay ?? 0,
   });

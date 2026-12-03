@@ -18,8 +18,10 @@ from custom_components.maico_kwl.const import (
     CONF_ACCESSORIES,
     CONF_ACCESSORIES_OFFERED,
     CONF_DISCOVERY,
+    CONF_ENERGY_SOURCE_ENTITY,
     CONF_HOST,
     CONF_PORT,
+    CONF_POWER_SOURCE_ENTITY,
     CONF_ROOM_TEMP_SOURCE_ENTITY,
     CONF_SCAN_INTERVAL,
     CONF_WRITE_GAP,
@@ -306,6 +308,37 @@ async def test_options_flow_suggests_current_source(
     )
     await hass.async_block_till_done()
     assert CONF_ROOM_TEMP_SOURCE_ENTITY not in config_entry.options
+
+
+async def test_options_flow_meter_sources(
+    hass: HomeAssistant, device: FakeDevice, config_entry
+) -> None:
+    """The meter's power and energy sensors are stored and suggested again."""
+    hass.states.async_set("sensor.kwl_power", "38", {"device_class": "power"})
+    hass.states.async_set("sensor.kwl_energy", "12.5", {"device_class": "energy"})
+    await setup_entry(hass, config_entry)
+
+    result = await hass.config_entries.options.async_init(config_entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            CONF_SCAN_INTERVAL: 30,
+            CONF_POWER_SOURCE_ENTITY: "sensor.kwl_power",
+            CONF_ENERGY_SOURCE_ENTITY: "sensor.kwl_energy",
+        },
+    )
+    await hass.async_block_till_done()
+    assert config_entry.options[CONF_POWER_SOURCE_ENTITY] == "sensor.kwl_power"
+    assert config_entry.options[CONF_ENERGY_SOURCE_ENTITY] == "sensor.kwl_energy"
+
+    result = await hass.config_entries.options.async_init(config_entry.entry_id)
+    schema = result["data_schema"].schema
+    for key, value in (
+        (CONF_POWER_SOURCE_ENTITY, "sensor.kwl_power"),
+        (CONF_ENERGY_SOURCE_ENTITY, "sensor.kwl_energy"),
+    ):
+        marker = next(marker for marker in schema if marker == key)
+        assert marker.description == {"suggested_value": value}
 
 
 async def test_options_flow_accessories(

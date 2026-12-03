@@ -3,6 +3,9 @@
     "binary_sensor": {
       "frost_protection_active": {
         "default": "mdi:snowflake"
+      },
+      "ptc_heater_no_power": {
+        "default": "mdi:radiator-off"
       }
     },
     "button": {
@@ -111,6 +114,21 @@
       },
       "notice_code": {
         "default": "mdi:information"
+      },
+      "specific_fan_power": {
+        "default": "mdi:fan-chevron-up"
+      },
+      "coefficient_of_performance": {
+        "default": "mdi:scale-balance"
+      },
+      "ventilation_energy": {
+        "default": "mdi:lightning-bolt"
+      },
+      "heating_energy": {
+        "default": "mdi:radiator"
+      },
+      "annual_performance_factor": {
+        "default": "mdi:chart-line"
       }
     },
     "switch": {

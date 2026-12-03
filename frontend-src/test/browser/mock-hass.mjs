@@ -27,6 +27,7 @@ const kwl = {
   pending: 0,
   failServices: fixture.failServices ?? false,
   energyToday: fixture.energyToday,
+  meterEnergy: fixture.meterEnergy ?? {},
   states: structuredClone(fixture.states),
   hass: undefined,
   card: undefined,
@@ -84,13 +85,23 @@ function buildHass() {
       last_updated: new Date().toISOString(),
     };
   }
-  for (const [id, name] of Object.entries(fixture.sources)) {
-    states[id] = previous.states[id] ?? { entity_id: id, state: "1", attributes: { friendly_name: name } };
+  // A source is a friendly name, or a spec like the unit's entities.
+  for (const [id, source] of Object.entries(fixture.sources)) {
+    const spec = typeof source === "string" ? { name: source } : source;
+    states[id] = previous.states[id] ?? {
+      entity_id: id,
+      state: spec.state ?? "1",
+      attributes: { friendly_name: spec.name, ...(spec.unit ? { unit_of_measurement: spec.unit } : {}) },
+    };
   }
   const entityKeys = JSON.stringify(entities);
   const sameRegistry = entityKeys === previous.entityKeys;
   previous = { entities: sameRegistry ? previous.entities : entities, entityKeys, states, specs };
-  const specOf = (stateObj) => kwl.states[keyOf(stateObj)] ?? {};
+  const sourceOf = (stateObj) => {
+    const source = fixture.sources[stateObj.entity_id];
+    return typeof source === "object" ? source : undefined;
+  };
+  const specOf = (stateObj) => kwl.states[keyOf(stateObj)] ?? sourceOf(stateObj) ?? {};
   const kindOf = (stateObj) => keyOf(stateObj).split("@")[0];
   const track = async (promise) => {
     kwl.pending++;
@@ -136,10 +147,13 @@ function buildHass() {
     callWS(message) {
       kwl.wsCalls.push(message);
       if (message.type === "recorder/statistic_during_period") {
+        // energyToday is the recovered heat, meterEnergy the meter's counters.
+        const kind = message.statistic_id.replace("sensor.maico_", "");
+        const change = kind.startsWith("heat_recovery_energy") ? kwl.energyToday : kwl.meterEnergy[kind];
         return track(
-          kwl.energyToday === undefined
+          change === undefined
             ? Promise.reject(new Error("no statistics"))
-            : Promise.resolve({ change: kwl.energyToday }),
+            : Promise.resolve({ change }),
         );
       }
       return track(Promise.reject(new Error(`unknown command ${message.type}`)));

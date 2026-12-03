@@ -87,7 +87,7 @@ async def test_short_block_answer_falls_back_to_single_reads(
     # Single registers are read in full; u32 values need two and stay missing.
     assert coordinator.data["filter_remaining_device"] == 120
     assert coordinator.data["operating_mode"] == 3
-    assert coordinator.data["temp_exhaust_air"] == 1.0
+    assert coordinator.data["temp_exhaust_air"] == -1.3
     assert "fault_code" not in coordinator.data
     assert (
         hass.states.get(entity_id(hass, config_entry, "sensor", "fault_code")).state

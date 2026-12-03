@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 
 # Volumetric heat capacity of air in Wh/(m3*K). The airflow is reported in m3/h,
 # so P[W] = flow[m3/h] * 0.34 * dT[K].
@@ -27,6 +28,7 @@ INPUT_RANGES: dict[str, tuple[float, float]] = {
     "temp_air_intake": (-30.0, 120.0),
     "temp_supply_air": (-30.0, 120.0),
     "temp_extract_air": (-30.0, 120.0),
+    "temp_exhaust_air": (-30.0, 120.0),
     "humidity_exhaust": (0.0, 100.0),
     "airflow_supply": (0.0, 1000.0),
     "airflow_exhaust": (0.0, 1000.0),
@@ -35,6 +37,23 @@ INPUT_RANGES: dict[str, tuple[float, float]] = {
 # More heat recovery power than this is no measurement: 300 m3/h and 60 K give
 # about 6 kW. Such a reading is not added to the recovered energy.
 MAX_RECOVERY_POWER = 10000.0  # W
+
+
+# Longer gaps between two readings (e.g. missed polls) are not integrated,
+# since the power in between is unknown. A long scan interval widens the gap:
+# two polls are always one interval apart.
+MAX_ENERGY_GAP = timedelta(minutes=10)
+MAX_ENERGY_GAP_INTERVALS = 2
+
+# More than this between two readings of the unit's energy meter is no
+# consumption of a residential unit (e.g. a replaced or reset meter).
+MAX_UNIT_POWER = 10000.0  # W
+
+
+def max_energy_gap(update_interval: timedelta | None) -> timedelta:
+    """The longest time between two readings that is still integrated."""
+    interval = update_interval or timedelta(0)
+    return max(MAX_ENERGY_GAP, interval * MAX_ENERGY_GAP_INTERVALS)
 
 
 def valid_input(key: str, value: float) -> bool:
@@ -49,13 +68,30 @@ MAGNUS_B = 243.12  # degC
 MAGNUS_E0 = 6.112  # hPa
 
 
-def heat_recovery_power(airflow_supply: float, intake: float, supply: float) -> float:
-    """Heat the exchanger adds to the supply air, in W.
+def heat_recovery_power(
+    airflow_supply: float,
+    intake: float,
+    supply: float,
+    airflow_exhaust: float | None = None,
+    extract: float | None = None,
+    exhaust: float | None = None,
+) -> float:
+    """Heat the exchanger passes from the extract to the supply air, in W.
+
+    The mean of what the supply air gains and what the extract air gives off.
+    The supply side alone runs high: its air is measured after the fan, and
+    on a cold day the extract air condenses in the exchanger, which warms the
+    supply air without showing in the extract temperatures. Without the
+    exhaust side registers, the supply side alone.
 
     Negative while the exchanger cools the supply air (e.g. in summer), which is
     kept on purpose instead of clamping to zero.
     """
-    return round(airflow_supply * AIR_HEAT_CAPACITY * (supply - intake))
+    gained = airflow_supply * AIR_HEAT_CAPACITY * (supply - intake)
+    if airflow_exhaust is None or extract is None or exhaust is None:
+        return round(gained)
+    given_off = airflow_exhaust * AIR_HEAT_CAPACITY * (extract - exhaust)
+    return round((gained + given_off) / 2)
 
 
 def heat_recovery_efficiency(
@@ -129,6 +165,116 @@ def recovery_counts(present: Collection[str], data: Mapping[str, object]) -> boo
     return extract - intake >= MIN_EFFICIENCY_SPREAD
 
 
+class RecoveryIntegrator:
+    """Heat recovered by the exchanger between readings, in kWh.
+
+    Integrates the heat recovery power between two readings (trapezoidal
+    rule). Only recovered heat counts: negative power (the exchanger cooling
+    the supply air) adds nothing. Neither does heat from elsewhere: a reading
+    with an open bypass, a heater on or too little spread (see
+    recovery_counts) is a gap, as is a missing or impossible one.
+    """
+
+    def __init__(self) -> None:
+        self._last: tuple[datetime, float] | None = None  # time, power in W
+
+    def add(
+        self,
+        now: datetime,
+        numbers: list[float] | None,
+        counts: bool,
+        max_gap: timedelta,
+    ) -> float:
+        """Take a reading (recovery_sources); return the energy since the last."""
+        if numbers is None or not counts:
+            self._last = None  # a gap: start over with the next reading
+            return 0.0
+        power = max(0.0, heat_recovery_power(*numbers))
+        if power > MAX_RECOVERY_POWER:
+            self._last = None  # no measurement: a gap, as for a missing one
+            return 0.0
+        energy = 0.0
+        if self._last is not None:
+            last_time, last_power = self._last
+            elapsed = now - last_time
+            if elapsed <= max_gap:
+                hours = elapsed.total_seconds() / 3600
+                energy = (last_power + power) / 2 * hours / 1000
+        self._last = (now, power)
+        return energy
+
+
+# Before this much ventilation energy (a meter's resolution) there is no
+# factor yet.
+MIN_FACTOR_ENERGY = 0.001  # kWh
+
+
+def performance_factor(recovered: float, ventilation: float) -> float | None:
+    """Recovered heat per kWh the fans drew."""
+    if ventilation < MIN_FACTOR_ENERGY:
+        return None
+    return round(recovered / ventilation, 1)
+
+
+# Registers that, while on, mean a heater on the unit draws power: the
+# measured power is then no longer the fans' alone.
+HEATING_GATES = ("ptc_heater_active", "reheating_relay_active")
+
+# More power than the fans of a residential unit draw: a heater must be on,
+# even if no register says so (e.g. a PTC heater the unit does not report, or
+# another load on the same circuit).
+MAX_FAN_POWER = 300.0  # W
+
+# Below this mean airflow the fans hardly move air, and the specific fan power
+# would grow without bound.
+MIN_SPI_AIRFLOW = 20.0  # m3/h
+
+# Below this power draw a COP is mostly the meter's resolution.
+MIN_COP_POWER = 5.0  # W
+
+
+def heating_active(
+    present: Collection[str], data: Mapping[str, object], power: float | None
+) -> bool:
+    """Whether a heater may be drawing power besides the fans.
+
+    A gate register the unit does not have (or whose accessory is not in use)
+    is ignored; one that is present but missing from the poll is treated as
+    on, as in recovery_counts. Without a register, a power draw no fan can
+    reach counts as heating.
+    """
+    for key in HEATING_GATES:
+        if key in present and data.get(key) != 0:
+            return True
+    return power is not None and power > MAX_FAN_POWER
+
+
+def specific_fan_power(
+    power: float, airflow_supply: float, airflow_exhaust: float
+) -> float | None:
+    """Electrical energy per cubic metre of air moved, in Wh/m3.
+
+    The meter measures both fans, so the airflow is the mean of supply and
+    exhaust air.
+    """
+    airflow = (airflow_supply + airflow_exhaust) / 2
+    if airflow < MIN_SPI_AIRFLOW:
+        return None
+    return power / airflow
+
+
+def coefficient_of_performance(heat_power: float, power: float) -> float | None:
+    """Recovered heat per watt of electrical power."""
+    if power < MIN_COP_POWER:
+        return None
+    return round(heat_power / power, 1)
+
+
+# The PTC heater must be on this long before missing power counts as a
+# problem: the meter may report only every few minutes.
+HEATER_CHECK_DELAY = timedelta(minutes=5)
+
+
 @dataclass(frozen=True)
 class DerivedDef:
     """A sensor computed from one or more registers."""
@@ -141,9 +287,28 @@ class DerivedDef:
     state_class: str | None = "measurement"
     precision: int | None = None
     entity_category: str | None = None
+    # Registers that are used, in this order after the sources, when the unit
+    # has all of them; the entity is created without them as well.
+    optional_sources: tuple[str, ...] = ()
+
+    def sources_for(self, present: Collection[str]) -> tuple[str, ...]:
+        """The registers this value is computed from on a unit."""
+        optional = self.optional_sources
+        if optional and all(key in present for key in optional):
+            return self.sources + optional
+        return self.sources
 
 
+# Supply side of the heat recovery, needed; exhaust side, used when present.
 HEAT_RECOVERY_SOURCES = ("airflow_supply", "temp_air_intake", "temp_supply_air")
+HEAT_RELEASE_SOURCES = ("airflow_exhaust", "temp_extract_air", "temp_exhaust_air")
+
+
+def recovery_sources(present: Collection[str]) -> tuple[str, ...]:
+    """The registers the heat recovery power is computed from on a unit."""
+    if all(key in present for key in HEAT_RELEASE_SOURCES):
+        return HEAT_RECOVERY_SOURCES + HEAT_RELEASE_SOURCES
+    return HEAT_RECOVERY_SOURCES
 
 DERIVED_SENSORS: list[DerivedDef] = [
     DerivedDef(
@@ -153,6 +318,7 @@ DERIVED_SENSORS: list[DerivedDef] = [
         unit="W",
         device_class="power",
         precision=0,
+        optional_sources=HEAT_RELEASE_SOURCES,
     ),
     DerivedDef(
         "heat_recovery_efficiency",

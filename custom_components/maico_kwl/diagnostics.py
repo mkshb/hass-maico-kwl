@@ -74,4 +74,5 @@ async def async_get_config_entry_diagnostics(
             if reg.key not in coordinator.present
         },
         "bus_inputs": bus_inputs,
+        "meter": None if runtime.meter is None else runtime.meter.diagnostics(),
     }

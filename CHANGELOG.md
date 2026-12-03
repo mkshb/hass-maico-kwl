@@ -3,6 +3,50 @@
 What changed in each version of the Maico KWL integration, newest first. The text of each
 [GitHub release](https://github.com/mkshb/hass-maico-kwl/releases) is taken from here.
 
+## 0.7.0 (2026-12-03)
+
+The unit's own power meter: how efficiently the fans move the air, how much heat comes back per
+kWh, and whether a PTC heater really heats.
+
+### What's new
+
+- **Power meter of the unit.** Under **Configure** you can pick the power sensor and, optionally,
+  the energy sensor of a meter that measures the unit only (a smart plug or a sub-meter on its
+  circuit; a PTC heater or ZP1 reheating register on the same circuit is fine). Without a meter
+  nothing changes. Details: [Power meter](https://github.com/mkshb/hass-maico-kwl/blob/main/docs/power-meter.md).
+- **Specific fan power and COP.** *Specific fan power* (Wh/m³) is the electricity per cubic metre
+  of air, based on the mean of supply and exhaust airflow. *Coefficient of performance* is the
+  recovered heat per watt of electricity. Both pause while a heater may be on: the PTC heater or
+  the reheating relay is on, or the meter shows more than 300 W.
+- **Ventilation and heating energy.** The energy the unit draws is split into *Ventilation
+  energy* and *Heating energy* (kWh), ready for the energy dashboard. The totals are kept across
+  restarts.
+- **Annual performance factor.** The heat recovered in the running calendar year per kWh of
+  ventilation energy, starting again on 1 January.
+- **PTC heater check.** *PTC heater without power* turns on when the unit reports its PTC heater
+  on for 5 minutes, but the meter sees no more than the fans draw.
+- **Dashboard card.** With a meter, the heat recovery tile shows the COP, a *Power* tile the
+  meter's power with the specific fan power, and an *Annual performance factor* tile today's
+  factor as well. *Energy today* compares the heat recovered today with the electricity of the
+  ventilation and, if one ran, of a heater, with today's factor.
+
+### What changed
+
+- **Heat recovery power from both sides of the exchanger.** It is now the mean of the heat the
+  supply air gains and the heat the extract air gives off. The supply side alone ran high: the
+  supply air is measured after the fan, and on cold days condensation in the exchanger warms it
+  without showing in the extract temperatures. On a test unit at 5 °C outside the supply side gave
+  785 W, the extract side 638 W, so the new value of 711 W is about 9 % lower. *Heat recovery
+  energy*, the COP and the annual performance factor go down by as much. Units without an exhaust
+  air temperature keep the supply side. *Heat recovery efficiency* is unchanged.
+
+### Do I need to do anything?
+
+- **Update and restart**, then reload the dashboard in the browser once. The heat recovery energy
+  keeps its total and counts on with the new power.
+- **Have a meter of the unit's power draw?** Pick its sensors under **Configure**. The values
+  start with the setup: the annual performance factor covers the time since then.
+
 ## 0.6.0 (2026-11-26)
 
 Writes to the unit keep their distance, and a unit that stops answering shows up under Repairs.

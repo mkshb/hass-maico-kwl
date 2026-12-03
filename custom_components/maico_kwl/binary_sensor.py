@@ -9,6 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import MaicoConfigEntry, MaicoCoordinator
+from .power import PowerMeter
 from .derived import FILTER_DUE
 from .entity import (
     MaicoDerivedEntity,
@@ -53,6 +54,13 @@ async def async_setup_entry(
         for key, source in FILTER_DUE
         if source in coordinator.present
     )
+    meter = entry.runtime_data.meter
+    if (
+        meter is not None
+        and meter.power_entity
+        and "ptc_heater_active" in coordinator.present
+    ):
+        entities.append(MaicoHeaterCheckSensor(coordinator, entry, meter))
     async_add_maico_entities(
         entry, Platform.BINARY_SENSOR, async_add_entities, entities
     )
@@ -136,3 +144,28 @@ class MaicoFilterDueSensor(MaicoDerivedEntity, BinarySensorEntity):
     def is_on(self) -> bool | None:
         numbers = self._numbers
         return None if numbers is None else numbers[0] <= 0
+
+
+class MaicoHeaterCheckSensor(MaicoDerivedEntity, BinarySensorEntity):
+    """On while the PTC heater is on but the meter sees only the fans."""
+
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+
+    def __init__(
+        self,
+        coordinator: MaicoCoordinator,
+        entry: MaicoConfigEntry,
+        meter: PowerMeter,
+    ) -> None:
+        super().__init__(
+            coordinator, entry, "ptc_heater_no_power", ("ptc_heater_active",)
+        )
+        self._meter = meter
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(self._meter.async_add_listener(self.async_write_ha_state))
+
+    @property
+    def is_on(self) -> bool | None:
+        return self._meter.heater_without_power

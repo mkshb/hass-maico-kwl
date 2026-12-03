@@ -43,6 +43,7 @@ from .const import (
     DEFAULT_WRITE_GAP,
     DOMAIN,
     MAX_WRITE_GAP,
+    METER_SOURCES,
 )
 from .coordinator import MaicoConfigEntry
 from .discovery import (
@@ -252,7 +253,7 @@ class MaicoConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class MaicoOptionsFlow(OptionsFlow):
-    """Scan interval, fitted accessories and bus feed sources."""
+    """Scan interval, fitted accessories, bus feed and meter sources."""
 
     def __init__(self, config_entry: MaicoConfigEntry) -> None:
         self._entry = config_entry
@@ -310,7 +311,10 @@ class MaicoOptionsFlow(OptionsFlow):
                     translation_key="accessory",
                 )
             )
-        for _reg_key, conf_key, device_class in BUS_FEEDS:
+        sources = [
+            (conf_key, device_class) for _reg, conf_key, device_class in BUS_FEEDS
+        ] + METER_SOURCES
+        for conf_key, device_class in sources:
             config = (
                 EntitySelectorConfig(domain="sensor", device_class=device_class)
                 if device_class

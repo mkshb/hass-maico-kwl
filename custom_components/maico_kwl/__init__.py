@@ -28,8 +28,10 @@ from .bus_feed import BusFeeder
 from .const import (
     BUS_FEEDS,
     CONF_DISCOVERY,
+    CONF_ENERGY_SOURCE_ENTITY,
     CONF_HOST,
     CONF_PORT,
+    CONF_POWER_SOURCE_ENTITY,
     CONF_SCAN_INTERVAL,
     CONF_SLAVE,
     CONF_WRITE_GAP,
@@ -58,6 +60,7 @@ from .issues import (
     async_update_unreachable_issue,
 )
 from .modbus_hub import MaicoConnectionError, MaicoModbusError, MaicoModbusHub
+from .power import PowerMeter
 from .register_defs import REGISTERS_BY_KEY
 from .services import async_setup_services
 
@@ -152,6 +155,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: MaicoConfigEntry) -> boo
         ) from err
     hub = MaicoModbusHub(unit, entry.options.get(CONF_WRITE_GAP, DEFAULT_WRITE_GAP))
     feeder: BusFeeder | None = None
+    meter: PowerMeter | None = None
     try:
         coordinator = await _async_discover_and_refresh(
             hass, entry, hub, host, port, scan_interval
@@ -173,8 +177,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: MaicoConfigEntry) -> boo
         )
         await feeder.async_start()
 
+        power_entity = entry.options.get(CONF_POWER_SOURCE_ENTITY)
+        energy_entity = entry.options.get(CONF_ENERGY_SOURCE_ENTITY)
+        if power_entity or energy_entity:
+            meter = PowerMeter(
+                hass, entry.entry_id, coordinator, power_entity, energy_entity
+            )
+            await meter.async_start()
+
         entry.runtime_data = MaicoRuntimeData(
-            hub=hub, coordinator=coordinator, feeder=feeder
+            hub=hub, coordinator=coordinator, feeder=feeder, meter=meter
         )
 
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -184,6 +196,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: MaicoConfigEntry) -> boo
         # The connection is released with the entry's unload callbacks.
         if feeder is not None:
             feeder.async_stop()
+        if meter is not None:
+            meter.stop()
         hub.close()
         raise
 
@@ -280,8 +294,15 @@ async def async_unload_entry(hass: HomeAssistant, entry: MaicoConfigEntry) -> bo
     if unload_ok:
         runtime = entry.runtime_data
         runtime.feeder.async_stop()
+        if runtime.meter is not None:
+            await runtime.meter.async_stop()
         runtime.hub.close()
     return unload_ok
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: MaicoConfigEntry) -> None:
+    """Delete what the entry stored outside its data (the meter's totals)."""
+    await PowerMeter.async_remove_store(hass, entry.entry_id)
 
 
 @callback

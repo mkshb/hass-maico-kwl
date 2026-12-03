@@ -3,6 +3,9 @@
     "binary_sensor": {
       "frost_protection_active": {
         "default": "mdi:snowflake"
+      },
+      "ptc_heater_no_power": {
+        "default": "mdi:radiator-off"
       }
     },
     "button": {

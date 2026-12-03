@@ -112,6 +112,9 @@
       },
       "summer_bypass_open": {
         "name": "Sommerbypass offen"
+      },
+      "ptc_heater_no_power": {
+        "name": "PTC-Heizregister ohne Stromaufnahme"
       }
     },
     "button": {

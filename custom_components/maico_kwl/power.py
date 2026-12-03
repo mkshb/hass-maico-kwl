@@ -8,7 +8,8 @@ draws is split into ventilation energy and heating energy (while a heater may
 be on), and the recovered heat over the ventilation energy of the running
 calendar year is the annual performance factor. The rise of the specific fan
 power since the last filter change is the filter resistance. The totals are
-kept in a store of their own.
+kept in a store of their own. A PTC heater that is on while the meter sees
+no more than the fans draw is reported as a problem.
 """
 
 from __future__ import annotations
@@ -40,6 +41,8 @@ from .coordinator import MaicoCoordinator
 from .register_defs import REGISTERS_BY_KEY
 from .derived import (
     FILTER_DUE,
+    HEATER_CHECK_DELAY,
+    MAX_FAN_POWER,
     FILTER_RESET_DAYS,
     FILTER_SETTLE_TIME,
     HEAT_RECOVERY_SOURCES,
@@ -146,6 +149,8 @@ class PowerMeter:
         self._filter = FilterResistance()
         self._filter_remaining: dict[str, float] = {}
         self._level: tuple[str, datetime] | None = None
+        # Since when the PTC heater is on, None while off.
+        self._heater_since: datetime | None = None
 
     @staticmethod
     def storage_key(entry_id: str) -> str:
@@ -175,6 +180,7 @@ class PowerMeter:
         # the filter and level tracking.
         self._add_recovered(now)
         self._track_filter(now)
+        self._track_heater(now)
         sources = [e for e in (self.power_entity, self.energy_entity) if e]
         self._unsubscribe.append(
             async_track_state_change_event(self._hass, sources, self._handle_source)
@@ -264,6 +270,7 @@ class PowerMeter:
         self._add_recovered(now)
         self._integrate_power(now)
         self._track_filter(now)
+        self._track_heater(now)
         self._notify()
 
     # --- Energy split --------------------------------------------------------
@@ -448,6 +455,28 @@ class PowerMeter:
             "baselines": self._filter.baselines(),
         }
 
+    # --- PTC heater check --------------------------------------------------------
+
+    def _track_heater(self, now: datetime) -> None:
+        value = (self.coordinator.data or {}).get("ptc_heater_active")
+        if not isinstance(value, (int, float)):
+            return  # missing from this poll: keep what was known
+        if not value:
+            self._heater_since = None
+        elif self._heater_since is None:
+            self._heater_since = now
+
+    @property
+    def heater_without_power(self) -> bool | None:
+        """Whether the PTC heater has been on for a while without drawing power."""
+        if self._heater_since is None:
+            return False
+        if dt_util.utcnow() - self._heater_since < HEATER_CHECK_DELAY:
+            return False
+        if self.power is None:
+            return None
+        return self.power <= MAX_FAN_POWER
+
     def diagnostics(self) -> dict[str, Any]:
         """The meter's state for the diagnostics download."""
         return {
@@ -455,5 +484,6 @@ class PowerMeter:
             "energy_entity": self.energy_entity,
             "power": self.power,
             "heating": self.heating,
+            "heater_without_power": self.heater_without_power,
             **self._data(),
         }

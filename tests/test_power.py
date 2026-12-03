@@ -459,3 +459,47 @@ async def test_filter_resistance_waits_for_a_settled_level(
     meter = config_entry.runtime_data.meter
     assert meter.filter_details()["baselines"] == {}
     assert meter._filter._baselines == {}
+
+
+# --- PTC heater check ----------------------------------------------------------
+
+
+async def test_heater_without_power(
+    hass: HomeAssistant, device: FakeDevice, config_entry, freezer
+) -> None:
+    hass.states.async_set(POWER, "40", WATT)
+    await _setup(hass, config_entry)
+    check = entity_id(hass, config_entry, "binary_sensor", "ptc_heater_no_power")
+    assert hass.states.get(check).state == "off"
+    assert hass.states.get(check).attributes["device_class"] == "problem"
+
+    device.registers[803] = 1  # on, but the meter sees only the fans
+    await _polls(hass, config_entry, freezer, 9)
+    assert hass.states.get(check).state == "off"  # not yet 5 minutes
+    await _polls(hass, config_entry, freezer, 2)
+    assert hass.states.get(check).state == "on"
+
+    hass.states.async_set(POWER, "1150", WATT)  # it draws power after all
+    await hass.async_block_till_done()
+    assert hass.states.get(check).state == "off"
+
+    hass.states.async_set(POWER, STATE_UNAVAILABLE, WATT)
+    await _polls(hass, config_entry, freezer, 1)
+    assert hass.states.get(check).state == STATE_UNKNOWN
+
+    device.registers[803] = 0
+    await _polls(hass, config_entry, freezer, 1)
+    assert hass.states.get(check).state == "off"
+
+
+async def test_no_heater_check_without_power(
+    hass: HomeAssistant, device: FakeDevice, config_entry
+) -> None:
+    hass.states.async_set(ENERGY, "10", KWH)
+    await _setup(hass, config_entry, {CONF_ENERGY_SOURCE_ENTITY: ENERGY})
+    assert (
+        er.async_get(hass).async_get_entity_id(
+            "binary_sensor", DOMAIN, f"{config_entry.entry_id}_ptc_heater_no_power"
+        )
+        is None
+    )

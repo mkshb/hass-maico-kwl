@@ -23,7 +23,9 @@ EXTRA = {("button", "rediscover")} | {
 } | {("sensor", derived.key) for derived in DERIVED_SENSORS} | {
     ("sensor", "filter_next_change"),
     ("sensor", "heat_recovery_energy"),
-} | {("sensor", description.key) for description in METER_SENSORS}
+} | {("sensor", description.key) for description in METER_SENSORS} | {
+    ("binary_sensor", "ptc_heater_no_power"),
+}
 
 ICON_ENTRIES = [
     (platform, key, entry)

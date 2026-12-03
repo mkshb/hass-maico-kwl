@@ -254,6 +254,10 @@ def coefficient_of_performance(heat_power: float, power: float) -> float | None:
     return round(heat_power / power, 1)
 
 
+# The PTC heater must be on this long before missing power counts as a
+# problem: the meter may report only every few minutes.
+HEATER_CHECK_DELAY = timedelta(minutes=5)
+
 # A filter change: the remaining days of a filter jump up by at least this.
 FILTER_RESET_DAYS = 7
 # A ventilation level must run this long before its specific fan power is

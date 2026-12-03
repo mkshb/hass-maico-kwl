@@ -112,6 +112,9 @@
       },
       "summer_bypass_open": {
         "name": "Summer bypass open"
+      },
+      "ptc_heater_no_power": {
+        "name": "PTC heater without power"
       }
     },
     "button": {

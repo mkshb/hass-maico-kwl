@@ -520,3 +520,21 @@ async def test_no_heater_check_without_power(
         )
         is None
     )
+
+
+async def test_totals_are_written_while_polls_go_on(
+    hass: HomeAssistant, device: FakeDevice, config_entry, freezer, hass_storage
+) -> None:
+    """Every poll changes the totals; the write must not wait for a pause."""
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    from custom_components.maico_kwl.power import SAVE_DELAY
+
+    hass.states.async_set(POWER, "40", WATT)
+    await _setup(hass, config_entry)
+    key = f"{DOMAIN}.{config_entry.entry_id}.meter"
+    for _ in range(SAVE_DELAY // 30 + 2):  # polls every 30 s, each adds energy
+        freezer.tick(timedelta(seconds=30))
+        async_fire_time_changed(hass)
+        await _refresh(hass, config_entry)
+    assert hass_storage[key]["data"]["ventilation_energy"] > 0

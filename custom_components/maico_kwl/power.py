@@ -131,6 +131,7 @@ class PowerMeter:
         self.power: float | None = None
         self._listeners: list[Callable[[], None]] = []
         self._unsubscribe: list[Callable[[], None]] = []
+        self._save_pending = False
         # Energy drawn so far, in kWh, split by whether a heater may be on.
         self.ventilation_energy = 0.0
         self.heating_energy = 0.0
@@ -234,7 +235,20 @@ class PowerMeter:
         }
 
     def _save(self) -> None:
-        self._store.async_delay_save(self._data, SAVE_DELAY)
+        """Write the totals within SAVE_DELAY.
+
+        Store.async_delay_save starts its delay anew with every call, and the
+        totals change with every poll: scheduled once, the write is not put
+        off for ever.
+        """
+        if self._save_pending:
+            return
+        self._save_pending = True
+        self._store.async_delay_save(self._saved_data, SAVE_DELAY)
+
+    def _saved_data(self) -> dict[str, Any]:
+        self._save_pending = False
+        return self._data()
 
     @callback
     def async_add_listener(self, listener: Callable[[], None]) -> Callable[[], None]:

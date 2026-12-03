@@ -1,5 +1,5 @@
 // The unit's own power meter: the COP, the power and performance factor
-// tiles, today's energy and the filter resistance.
+// tiles and today's energy.
 
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
@@ -74,20 +74,10 @@ test("a heater on: heating row and the paused SPI in orange", async () => {
   await view.close();
 });
 
-test("the filter resistance below the filter bar", async () => {
-  const view = await openCard({ meter: true, language: "de" });
-  const hint = view.card.locator(".hint-button");
-  assert.equal((await hint.textContent()).trim(), "Luftwiderstand +6 % seit 02.10.2025");
-  await hint.click();
-  assert.deepEqual(await view.moreInfo(), ["sensor.maico_filter_resistance"]);
-  await view.close();
-});
-
 test("without a meter nothing of it shows", async () => {
   const view = await openCard();
   assert.equal(await view.card.locator(".tile").count(), 4);
   assert.equal(await view.card.locator(".energy").count(), 0);
-  assert.equal(await view.card.locator(".hint-button").count(), 0);
   assert.equal((await view.wsCalls()).length, 1);
   await view.close();
 });

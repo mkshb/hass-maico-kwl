@@ -40,7 +40,7 @@ comes with it.
 - **Calculated values** the unit does not report: estimated heat recovery power and energy, heat
   recovery efficiency, airflow imbalance, absolute humidity and dew point, filter change reminders.
 - **Power meter** (optional): with a meter of the unit's power draw, the specific fan power, the
-  COP, ventilation and heating energy, the annual performance factor and the filter resistance.
+  COP, ventilation and heating energy, the annual performance factor and a check of the PTC heater.
 - **Feed external values**: send a room temperature, humidity or air quality sensor from Home
   Assistant to the unit over Modbus, without an automation.
 - **Readable fault and notice codes**, repair issues for faults, due filters, a wrong unit clock
@@ -122,7 +122,7 @@ What the card shows and how to choose a unit: [Dashboard card](docs/dashboard-ca
 | [Configuration](docs/configuration.md) | Setup, reconfigure, options, accessory detection, how data is updated, removal |
 | [Entities](docs/entities.md) | All entity types, entity IDs, availability, the fan entity, fault and notice codes, unit clock, airflow limits |
 | [Calculated values](docs/calculated-values.md) | Heat recovery power, energy and efficiency, humidity values, filter reminders, formulas and limits |
-| [Power meter](docs/power-meter.md) | Specific fan power, COP, energy split, annual performance factor, filter resistance and PTC heater check from a meter of the unit's power draw |
+| [Power meter](docs/power-meter.md) | Specific fan power, COP, energy split, annual performance factor and PTC heater check from a meter of the unit's power draw |
 | [Bus inputs](docs/bus-inputs.md) | Feeding room temperature, humidity and air quality from Home Assistant to the unit |
 | [Dashboard card](docs/dashboard-card.md) | Adding the card and what it shows |
 | [Automations](docs/automations.md) | Actions and triggers, the `maico_kwl.boost` action, example blueprints |

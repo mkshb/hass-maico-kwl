@@ -4,11 +4,11 @@
 
 A meter that measures the power draw of the unit, e.g. a smart plug or a sub-meter on the unit's
 circuit, adds what the registers alone cannot tell: how efficiently the fans move the air, how
-much heat the unit recovers per kWh of electricity, and whether the filters clog. Pick the meter's
+much heat the unit recovers per kWh of electricity, and whether a PTC heater really heats. Pick the meter's
 sensors under **Configure** on the integration (see [Options](configuration.md#options)):
 
-- **Power meter of the unit**: a power sensor (W, kW). Needed for the specific fan power, the COP,
-  the filter resistance and the PTC heater check.
+- **Power meter of the unit**: a power sensor (W, kW). Needed for the specific fan power, the COP
+  and the PTC heater check.
 - **Energy meter of the unit**: an energy sensor (kWh, Wh) of the same meter. Optional: without
   it, the power is added up over time.
 
@@ -29,7 +29,6 @@ registers they need.
 | *Coefficient of performance* | Power | Recovered heat per watt of electricity: *Heat recovery power* / power. Unknown while a heater may be on, while the heat recovery energy would not count (summer bypass open, less than 5 K between extract and intake air, see [Heat recovery energy](calculated-values.md#heat-recovery-energy)) and below 5 W. |
 | *Ventilation energy*, *Heating energy* (kWh) | Power or energy | The energy the unit drew, split by whether a heater may have been on. Totals that only increase, for the energy dashboard. See [Energy split](#energy-split). |
 | *Annual performance factor* | Power or energy | Recovered heat per kWh of ventilation energy in the running calendar year. See [Annual performance factor](#annual-performance-factor). |
-| *Filter resistance* (%) | Power | How much more power the fans need for the same air than after the last filter change. See [Filter resistance](#filter-resistance). |
 | *PTC heater without power* (problem) | Power, PTC heater | On while the PTC heater has been on for 5 minutes, but the meter sees no more than 300 W. See [PTC heater check](#ptc-heater-check). |
 
 *Specific fan power* and *Coefficient of performance* carry a `heating` attribute (true while a
@@ -69,26 +68,6 @@ and `ventilation_energy`, and `today`, the same factor for today (local time).
 *Ventilation energy* would not give it on a day the meter was set up or had a gap: the heat
 recovery energy counts on without the meter. The [dashboard card](dashboard-card.md) shows
 `today` below the factor. Like *Heat recovery energy*, the factor is an estimate.
-
-## Filter resistance
-
-The fans hold the airflow, so a filter that clogs makes them draw more power for the same air. To
-compare readings at different airflows, the power is scaled to 100 m³/h by the fan laws (the
-pressure drop grows with the square of the airflow, the power with its cube). This matters with a
-linear sensor control, where the airflow changes within one ventilation level.
-
-- The airflow is grouped in bands of 25 m³/h (mean of supply and exhaust airflow). Once it has
-  stayed in one band for 5 minutes, every poll takes a sample, except while a heater may be on.
-- The first 30 samples of a band are its reference. The value is the mean of the last 30 samples
-  in the current band against that band's reference, in %. It is unknown until a band has its
-  reference and 10 samples.
-- A filter change starts the references anew: the remaining days of a filter jump up by 7 days or
-  more, whether the filter was reset in Home Assistant or on the unit. When the meter is set up,
-  the references are learned from then on, so the first ones may not come from a clean filter.
-
-The attributes give `since` (when the references started), the `airflow_band` of the value and
-the `baselines` per band in W at 100 m³/h. A rising value over weeks hints at a clogging filter.
-Changed airflow setpoints or a different duct setup also change it, until the next filter change.
 
 ## PTC heater check
 

@@ -63,8 +63,7 @@ the new card.
   A change of mode, boost or level shows at once and pulses until the unit reports it, which can
   take a few seconds; after 35 seconds, or when sending fails, the card shows the reported value
   again. A tap on the season opens its entity to switch between summer and winter.
-- **Filters**: remaining days of every fitted filter and the date of the next change. With a power
-  meter, the filter resistance and since when it is measured.
+- **Filters**: remaining days of every fitted filter and the date of the next change.
 - **Notices and faults**: a chip in the header while the unit reports any, with the messages by
   name when tapped. The bypass notice is left out, the diagram already shows it.
 

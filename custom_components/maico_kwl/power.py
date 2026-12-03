@@ -6,9 +6,8 @@ the polled registers that gives the specific fan power (SPI) and the
 coefficient of performance (COP) of the heat recovery. The energy the unit
 draws is split into ventilation energy and heating energy (while a heater may
 be on), and the recovered heat over the ventilation energy of the running
-calendar year is the annual performance factor. The rise of the fans' power,
-scaled to one airflow, since the last filter change is the filter resistance. The totals are
-kept in a store of their own. A PTC heater that is on while the meter sees
+calendar year is the annual performance factor. The totals are kept in a
+store of their own. A PTC heater that is on while the meter sees
 no more than the fans draw is reported as a problem.
 """
 
@@ -39,19 +38,12 @@ from homeassistant.util.unit_conversion import EnergyConverter, PowerConverter
 from .const import DOMAIN
 from .coordinator import MaicoCoordinator
 from .derived import (
-    FILTER_DUE,
     HEATER_CHECK_DELAY,
     MAX_FAN_POWER,
-    MIN_SPI_AIRFLOW,
-    FILTER_RESET_DAYS,
-    FILTER_SETTLE_TIME,
     HEAT_RECOVERY_SOURCES,
     MAX_UNIT_POWER,
-    FilterResistance,
     RecoveryIntegrator,
-    airflow_band,
     coefficient_of_performance,
-    fan_power_at_100,
     heat_recovery_power,
     heating_active,
     max_energy_gap,
@@ -153,11 +145,6 @@ class PowerMeter:
         self.day_recovered_energy = 0.0
         self.day_ventilation_energy = 0.0
         self._recovery = RecoveryIntegrator()
-        # Filter resistance, the last remaining days per filter (to see a
-        # filter change) and the airflow band with the time it was entered.
-        self._filter = FilterResistance()
-        self._filter_remaining: dict[str, float] = {}
-        self._band: tuple[str, datetime] | None = None
         # Since when the PTC heater is on, None while off.
         self._heater_since: datetime | None = None
 
@@ -185,10 +172,9 @@ class PowerMeter:
             energy = energy_in_kwh(self._hass.states.get(self.energy_entity))
             self._last_energy = None if energy is None else (now, energy)
         self._heating_seen = self.heating
-        # The first poll ran before: its reading starts the recovered heat,
-        # the filter and airflow tracking.
+        # The first poll ran before: its reading starts the recovered heat and
+        # the heater check.
         self._add_recovered(now)
-        self._track_filter(now)
         self._track_heater(now)
         sources = [e for e in (self.power_entity, self.energy_entity) if e]
         self._unsubscribe.append(
@@ -225,16 +211,6 @@ class PowerMeter:
                 stored, "day_ventilation_energy"
             )
         self._roll_year()
-        filter_data = stored.get("filter")
-        if isinstance(filter_data, dict):
-            self._filter = FilterResistance(filter_data)
-        remaining = stored.get("filter_remaining")
-        if isinstance(remaining, dict):
-            self._filter_remaining = {
-                key: float(value)
-                for key, value in remaining.items()
-                if isinstance(value, (int, float))
-            }
 
     def _data(self) -> dict[str, Any]:
         return {
@@ -246,8 +222,6 @@ class PowerMeter:
             "day": self.day,
             "day_recovered_energy": self.day_recovered_energy,
             "day_ventilation_energy": self.day_ventilation_energy,
-            "filter": self._filter.as_dict(),
-            "filter_remaining": self._filter_remaining,
         }
 
     def _save(self) -> None:
@@ -301,7 +275,6 @@ class PowerMeter:
         self._roll_year()
         self._add_recovered(now)
         self._integrate_power(now)
-        self._track_filter(now)
         self._track_heater(now)
         self._notify()
 
@@ -440,56 +413,6 @@ class PowerMeter:
         if not recovery_counts(self.coordinator.present, self.coordinator.data or {}):
             return None
         return coefficient_of_performance(heat_recovery_power(*numbers), self.power)
-
-    # --- Filter resistance -----------------------------------------------------
-
-    def _track_filter(self, now: datetime) -> None:
-        """See filter changes and sample the power once the airflow has settled."""
-        data = self.coordinator.data or {}
-        changed = False
-        for _key, source in FILTER_DUE:
-            value = data.get(source)
-            if source not in self.coordinator.present or not isinstance(
-                value, (int, float)
-            ):
-                continue
-            last = self._filter_remaining.get(source)
-            if last is not None and value >= last + FILTER_RESET_DAYS:
-                self._filter.reset(now.isoformat())
-            if last != value:
-                self._filter_remaining[source] = float(value)
-                changed = True
-        if self._filter.since is None:
-            self._filter.reset(now.isoformat())  # learn from now on
-            changed = True
-        if changed:
-            self._save()
-        airflow = self._numbers(SPI_SOURCES)
-        mean = None if airflow is None else sum(airflow) / 2
-        if mean is None or mean < MIN_SPI_AIRFLOW or self.power is None or self.heating:
-            self._band = None
-            return
-        band = airflow_band(mean)
-        if self._band is None or self._band[0] != band:
-            self._band = (band, now)
-            return
-        if now - self._band[1] < FILTER_SETTLE_TIME:
-            return
-        self._filter.add(band, fan_power_at_100(self.power, mean))
-        self._save()
-
-    @property
-    def filter_resistance(self) -> float | None:
-        """Rise of the SPI since the last filter change, in %."""
-        return self._filter.value
-
-    def filter_details(self) -> dict[str, Any]:
-        """When the references were learned, the airflow band and the references."""
-        return {
-            "since": self._filter.since,
-            "airflow_band": self._filter.band,
-            "baselines": self._filter.baselines(),
-        }
 
     # --- PTC heater check --------------------------------------------------------
 

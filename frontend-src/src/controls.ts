@@ -241,28 +241,9 @@ function renderFilters(ctx: ControlsContext): TemplateResult | typeof nothing {
           </button>
         `;
       })}
-      ${renderFilterResistance(ctx)}
       ${nextChange ? html`<div class="hint">${t("filter_next_change", { date: nextChange })}</div>` : nothing}
     </div>
   `;
-}
-
-/** The rise of the fans' power since the references were learned, from the meter. */
-function renderFilterResistance(ctx: ControlsContext): TemplateResult | typeof nothing {
-  const { hass, device } = ctx;
-  const value = device.number(KEY.filterResistance);
-  const since = device.attribute<string>(KEY.filterResistance, "since");
-  if (value === undefined || !since) return nothing;
-  const language = hass.locale?.language ?? hass.language ?? "en";
-  const percent = new Intl.NumberFormat(language, { maximumFractionDigits: 0, signDisplay: "exceptZero" }).format(
-    value,
-  );
-  const date = new Intl.DateTimeFormat(language, { day: "2-digit", month: "2-digit", year: "numeric" }).format(
-    new Date(since),
-  );
-  return html`<button type="button" class="hint hint-button" @click=${() => ctx.moreInfo(KEY.filterResistance)}>
-    ${localize(hass, "filter_resistance", { value: `${percent} %`, date })}
-  </button>`;
 }
 
 /** A date sensor's day in numbers, in the HA language: "27.09.2027". */
@@ -488,18 +469,5 @@ export const controlStyles = css`
   .bar-fill.soon,
   .bar-fill.due {
     background: var(--kwl-warn-fg);
-  }
-  .hint-button {
-    padding: 0;
-    border: 0;
-    background: none;
-    font: inherit;
-    font-size: 12px;
-    text-align: left;
-    cursor: pointer;
-  }
-  .hint-button:focus-visible {
-    outline: 2px solid var(--primary-color);
-    outline-offset: 2px;
   }
 `;

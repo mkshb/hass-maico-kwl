@@ -8,11 +8,9 @@ when all of them are present, and ``compute`` gets their values in that order.
 from __future__ import annotations
 
 import math
-from collections import deque
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any
 
 # Volumetric heat capacity of air in Wh/(m3*K). The airflow is reported in m3/h,
 # so P[W] = flow[m3/h] * 0.34 * dT[K].
@@ -257,108 +255,6 @@ def coefficient_of_performance(heat_power: float, power: float) -> float | None:
 # The PTC heater must be on this long before missing power counts as a
 # problem: the meter may report only every few minutes.
 HEATER_CHECK_DELAY = timedelta(minutes=5)
-
-# A filter change: the remaining days of a filter jump up by at least this.
-FILTER_RESET_DAYS = 7
-# The airflow must stay in one band this long before the power is sampled:
-# the fans settle and the meter catches up.
-FILTER_SETTLE_TIME = timedelta(minutes=5)
-# Width of the airflow bands with a reference of their own, in m3/h.
-FILTER_BAND = 25
-# Samples per band that make its reference (with polls every 30 s about
-# 15 minutes in that band), and the latest ones compared with it.
-FILTER_BASELINE_SAMPLES = 30
-FILTER_RECENT_SAMPLES = 30
-FILTER_MIN_RECENT = 10
-
-
-def fan_power_at_100(power: float, airflow: float) -> float:
-    """The fans' power scaled to 100 m3/h by the fan laws, in W.
-
-    The pressure drop of the ducts and filters grows with the square of the
-    airflow, the power with its cube. Scaled to one airflow, the power only
-    changes when the resistance changes, e.g. when a filter clogs.
-    """
-    return power / (airflow / 100) ** 3
-
-
-def airflow_band(airflow: float) -> str:
-    """The band of FILTER_BAND m3/h the airflow is in, e.g. "125-150"."""
-    low = int(airflow // FILTER_BAND) * FILTER_BAND
-    return f"{low}-{low + FILTER_BAND}"
-
-
-class FilterResistance:
-    """How much more power the fans need than after the last filter change.
-
-    The fans hold the airflow, so a filter that clogs makes them draw more
-    power for the same air. The power is scaled to 100 m3/h (see
-    fan_power_at_100); per airflow band, the first samples after a filter
-    change are the reference, and the mean of the latest samples in that band
-    is compared with it, in %.
-    """
-
-    def __init__(self, stored: Mapping[str, Any] | None = None) -> None:
-        stored = stored or {}
-        since = stored.get("since")
-        self.since: str | None = since if isinstance(since, str) else None
-        # Per band: [sum, count] of the reference samples.
-        self._baselines: dict[str, list[float]] = {}
-        for band, pair in (stored.get("baselines") or {}).items():
-            if (
-                isinstance(pair, list)
-                and len(pair) == 2
-                and all(isinstance(x, (int, float)) for x in pair)
-            ):
-                self._baselines[band] = [float(pair[0]), float(pair[1])]
-        self._recent: dict[str, deque[float]] = {}
-        value = stored.get("value")
-        self.value: float | None = value if isinstance(value, (int, float)) else None
-        band = stored.get("band")
-        self.band: str | None = band if isinstance(band, str) else None
-
-    def reset(self, since: str) -> None:
-        """A new filter: learn the references anew."""
-        self.since = since
-        self._baselines.clear()
-        self._recent.clear()
-        self.value = None
-        self.band = None
-
-    def add(self, band: str, power: float) -> None:
-        """A sample of the scaled fan power in a settled airflow band."""
-        pair = self._baselines.setdefault(band, [0.0, 0.0])
-        if pair[1] < FILTER_BASELINE_SAMPLES:
-            pair[0] += power
-            pair[1] += 1
-        recent = self._recent.setdefault(band, deque(maxlen=FILTER_RECENT_SAMPLES))
-        recent.append(power)
-        total, count = pair
-        if count < FILTER_BASELINE_SAMPLES or len(recent) < FILTER_MIN_RECENT:
-            return
-        baseline = total / count
-        if baseline <= 0:
-            return
-        current = sum(recent) / len(recent)
-        self.value = round((current / baseline - 1) * 100, 1)
-        self.band = band
-
-    def baselines(self) -> dict[str, float]:
-        """The finished reference per band, in W at 100 m3/h."""
-        return {
-            band: round(total / count, 2)
-            for band, (total, count) in self._baselines.items()
-            if count >= FILTER_BASELINE_SAMPLES
-        }
-
-    def as_dict(self) -> dict[str, Any]:
-        return {
-            "since": self.since,
-            "baselines": {band: list(pair) for band, pair in self._baselines.items()},
-            "value": self.value,
-            "band": self.band,
-        }
-
 
 @dataclass(frozen=True)
 class DerivedDef:

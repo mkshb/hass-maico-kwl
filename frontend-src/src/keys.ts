@@ -26,7 +26,6 @@ export const KEY = {
   ventilationEnergy: "ventilation_energy",
   heatingEnergy: "heating_energy",
   annualPerformanceFactor: "annual_performance_factor",
-  filterResistance: "filter_resistance",
   // Room values
   roomTempSource: "room_temp_source",
   tempRoom: "temp_room",

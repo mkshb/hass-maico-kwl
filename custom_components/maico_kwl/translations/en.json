@@ -45,7 +45,7 @@
     "step": {
       "init": {
         "title": "Maico KWL options",
-        "description": "Choose the accessories fitted to your unit and, optionally, source entities whose values are sent to the unit cyclically (the matching source, e.g. room temperature, must be set to \"Bus\"). Without a source, the unit uses its own sensor for that value. A meter that measures the unit's own power draw adds the specific fan power, the COP, the annual performance factor and the filter resistance.",
+        "description": "Choose the accessories fitted to your unit and, optionally, source entities whose values are sent to the unit cyclically (the matching source, e.g. room temperature, must be set to \"Bus\"). Without a source, the unit uses its own sensor for that value. A meter that measures the unit's own power draw adds the specific fan power, the COP and the annual performance factor.",
         "data": {
           "scan_interval": "Scan interval (seconds)",
           "write_gap": "Least time between writes (seconds)",
@@ -63,7 +63,7 @@
           "room_temp_source_entity": "Temperature sensor whose value is sent to the unit as room temperature. Only used by the unit if the room temperature source is set to \"Bus\".",
           "humidity_source_entity": "Humidity sensor whose value is sent to the unit. Only used if the unit is configured to take the humidity over the bus.",
           "air_quality_source_entity": "Air quality sensor (ppm) whose value is sent to the unit. Only used if the unit is configured to take the air quality over the bus.",
-          "power_source_entity": "Power sensor (W) that measures the power draw of this unit only, heaters on the same circuit included. Adds the specific fan power, the COP, the filter resistance and the energy split.",
+          "power_source_entity": "Power sensor (W) that measures the power draw of this unit only, heaters on the same circuit included. Adds the specific fan power, the COP, the energy split and the PTC heater check.",
           "energy_source_entity": "Energy sensor (kWh) of the same meter. Optional: without it the power is integrated over time."
         }
       }
@@ -578,9 +578,6 @@
       },
       "annual_performance_factor": {
         "name": "Annual performance factor"
-      },
-      "filter_resistance": {
-        "name": "Filter resistance"
       }
     },
     "switch": {

@@ -45,7 +45,7 @@
     "step": {
       "init": {
         "title": "Maico-KWL-Optionen",
-        "description": "Wähle das Zubehör, das an deinem Gerät verbaut ist, und optional Quell-Entitäten, deren Werte zyklisch ans Gerät gesendet werden (die passende Quelle, z. B. Raumtemperatur, muss auf „Bus“ stehen). Ohne Quelle nutzt das Gerät für diesen Wert seinen eigenen Sensor. Ein Zähler, der nur die Stromaufnahme des Geräts misst, ergänzt die spezifische Ventilatorleistung, den COP, die Jahresarbeitszahl und den Filterwiderstand.",
+        "description": "Wähle das Zubehör, das an deinem Gerät verbaut ist, und optional Quell-Entitäten, deren Werte zyklisch ans Gerät gesendet werden (die passende Quelle, z. B. Raumtemperatur, muss auf „Bus“ stehen). Ohne Quelle nutzt das Gerät für diesen Wert seinen eigenen Sensor. Ein Zähler, der nur die Stromaufnahme des Geräts misst, ergänzt die spezifische Ventilatorleistung, den COP und die Jahresarbeitszahl.",
         "data": {
           "scan_interval": "Abfrageintervall (Sekunden)",
           "write_gap": "Mindestabstand zwischen Schreibzugriffen (Sekunden)",
@@ -63,7 +63,7 @@
           "room_temp_source_entity": "Temperatursensor, dessen Wert als Raumtemperatur ans Gerät gesendet wird. Das Gerät nutzt ihn nur, wenn die Raumtemperatur-Quelle auf \"Bus\" steht.",
           "humidity_source_entity": "Feuchtesensor, dessen Wert ans Gerät gesendet wird. Wird nur genutzt, wenn das Gerät die Feuchte über den Bus beziehen soll.",
           "air_quality_source_entity": "Luftgütesensor (ppm), dessen Wert ans Gerät gesendet wird. Wird nur genutzt, wenn das Gerät die Luftgüte über den Bus beziehen soll.",
-          "power_source_entity": "Leistungssensor (W), der nur die Stromaufnahme dieses Geräts misst, Heizregister am selben Kreis eingeschlossen. Ergänzt die spezifische Ventilatorleistung, den COP, den Filterwiderstand und die Aufteilung der Energie.",
+          "power_source_entity": "Leistungssensor (W), der nur die Stromaufnahme dieses Geräts misst, Heizregister am selben Kreis eingeschlossen. Ergänzt die spezifische Ventilatorleistung, den COP, die Aufteilung der Energie und die Prüfung des PTC-Heizregisters.",
           "energy_source_entity": "Energiesensor (kWh) desselben Zählers. Optional: ohne ihn wird die Leistung über die Zeit aufsummiert."
         }
       }
@@ -578,9 +578,6 @@
       },
       "annual_performance_factor": {
         "name": "Jahresarbeitszahl"
-      },
-      "filter_resistance": {
-        "name": "Filterwiderstand"
       }
     },
     "switch": {

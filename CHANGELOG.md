@@ -6,7 +6,7 @@ What changed in each version of the Maico KWL integration, newest first. The tex
 ## 0.7.0 (2026-12-03)
 
 The unit's own power meter: how efficiently the fans move the air, how much heat comes back per
-kWh, and whether the filters clog.
+kWh, and whether a PTC heater really heats.
 
 ### What's new
 
@@ -23,23 +23,18 @@ kWh, and whether the filters clog.
   restarts.
 - **Annual performance factor.** The heat recovered in the running calendar year per kWh of
   ventilation energy, starting again on 1 January.
-- **Filter resistance.** How much more power the fans need for the same air than after the last
-  filter change, in %. The power is scaled to one airflow, so a linear sensor control that changes
-  the airflow does not disturb it. A filter change, in Home Assistant or on the unit, starts it
-  anew.
 - **PTC heater check.** *PTC heater without power* turns on when the unit reports its PTC heater
   on for 5 minutes, but the meter sees no more than the fans draw.
 - **Dashboard card.** With a meter, the heat recovery tile shows the COP, a *Power* tile the
   meter's power with the specific fan power, and an *Annual performance factor* tile today's
   factor as well. *Energy today* compares the heat recovered today with the electricity of the
-  ventilation and, if one ran, of a heater. The filter resistance shows below the filter bar.
+  ventilation and, if one ran, of a heater, with today's factor.
 
 ### Do I need to do anything?
 
 - **Update and restart**, then reload the dashboard in the browser once.
 - **Have a meter of the unit's power draw?** Pick its sensors under **Configure**. The values
-  start with the setup: the annual performance factor covers the time since then, and the filter
-  resistance learns its references from then until the next filter change.
+  start with the setup: the annual performance factor covers the time since then.
 
 ## 0.6.0 (2026-11-26)
 

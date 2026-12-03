@@ -114,14 +114,6 @@ METER_SENSORS: list[MeterSensorDef] = [
         needs_power=False,
         precision=1,
     ),
-    MeterSensorDef(
-        "filter_resistance",
-        SPI_SOURCES,
-        lambda meter: meter.filter_resistance,
-        lambda meter: meter.filter_details(),
-        unit="%",
-        precision=0,
-    ),
 ]
 
 

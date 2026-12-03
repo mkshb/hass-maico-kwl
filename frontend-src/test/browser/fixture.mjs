@@ -114,10 +114,6 @@ export function meterStates() {
       state: "17.8", precision: 1,
       attributes: { year: 2026, recovered_energy: 1089.4, ventilation_energy: 61.2, today: 18.8 },
     },
-    filter_resistance: {
-      state: "6.4", unit: "%", precision: 0,
-      attributes: { since: "2025-10-02T08:15:00+00:00", airflow_band: "150-175" },
-    },
   };
 }
 

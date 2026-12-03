@@ -408,107 +408,13 @@ async def test_year_totals_are_stored(
     assert _state(hass, config_entry, "annual_performance_factor").state == before
 
 
-# --- Filter resistance ---------------------------------------------------------
-
-
-def test_fan_power_scaled_to_one_airflow() -> None:
-    """Fan laws: twice the air takes eight times the power, same resistance."""
-    assert derived.fan_power_at_100(40, 200) == derived.fan_power_at_100(5, 100)
-    assert derived.airflow_band(149) == "125-150"
-    assert derived.airflow_band(150) == "150-175"
-
-
-def test_filter_resistance_compares_with_the_reference() -> None:
-    tracker = derived.FilterResistance()
-    tracker.reset("2026-12-03T10:00:00+00:00")
-    for _ in range(derived.FILTER_BASELINE_SAMPLES):
-        tracker.add("125-150", 12.0)
-    assert tracker.value == 0.0
-    assert tracker.baselines() == {"125-150": 12.0}
-    for _ in range(derived.FILTER_RECENT_SAMPLES):
-        tracker.add("125-150", 13.2)
-    assert tracker.value == 10.0
-    assert tracker.band == "125-150"
-
-    tracker.add("100-125", 11.0)  # no reference for this band yet
-    assert tracker.band == "125-150"
-
-    restored = derived.FilterResistance(tracker.as_dict())
-    assert restored.value == 10.0
-    assert restored.baselines() == {"125-150": 12.0}
-    restored.reset("2027-01-01T00:00:00+00:00")
-    assert restored.value is None
-    assert restored.baselines() == {}
+# --- PTC heater check ----------------------------------------------------------
 
 
 async def _polls(hass: HomeAssistant, entry, freezer, count: int) -> None:
     for _ in range(count):
         freezer.tick(timedelta(seconds=30))
         await _refresh(hass, entry)
-
-
-async def test_filter_resistance(
-    hass: HomeAssistant, device: FakeDevice, config_entry, freezer
-) -> None:
-    hass.states.async_set(POWER, "40", WATT)
-    await _setup(hass, config_entry)
-    sensor = _state(hass, config_entry, "filter_resistance")
-    assert sensor.state == STATE_UNKNOWN
-    assert sensor.attributes["unit_of_measurement"] == "%"
-    assert sensor.attributes["since"] is not None
-
-    # The airflow settles for 5 minutes, then 30 samples make the reference.
-    await _polls(hass, config_entry, freezer, 10 + derived.FILTER_BASELINE_SAMPLES)
-    sensor = _state(hass, config_entry, "filter_resistance")
-    assert float(sensor.state) == 0.0
-    assert sensor.attributes["airflow_band"] == "125-150"
-    assert sensor.attributes["baselines"] == {
-        "125-150": pytest.approx(40 / (MEAN_AIRFLOW / 100) ** 3, abs=0.01)
-    }
-
-    # Within the band the airflow may vary: the power is scaled to it.
-    device.registers[653] = 140
-    device.registers[654] = 138
-    hass.states.async_set(POWER, str(40 * (139 / MEAN_AIRFLOW) ** 3), WATT)
-    await _polls(hass, config_entry, freezer, derived.FILTER_RECENT_SAMPLES)
-    assert float(_state(hass, config_entry, "filter_resistance").state) == 0.0
-    device.registers[653] = 150
-    device.registers[654] = 148
-    hass.states.async_set(POWER, "40", WATT)
-
-    hass.states.async_set(POWER, "44", WATT)  # the filter clogs: 10 % more
-    await _polls(hass, config_entry, freezer, derived.FILTER_RECENT_SAMPLES)
-    assert float(_state(hass, config_entry, "filter_resistance").state) == 10.0
-
-    # No samples while a heater is on.
-    device.registers[803] = 1
-    hass.states.async_set(POWER, "1200", WATT)
-    await _polls(hass, config_entry, freezer, 20)
-    assert float(_state(hass, config_entry, "filter_resistance").state) == 10.0
-
-    # A new filter: the remaining days jump up, the reference starts over.
-    device.registers[803] = 0
-    device.registers[655] = 365
-    await _refresh(hass, config_entry)
-    sensor = _state(hass, config_entry, "filter_resistance")
-    assert sensor.state == STATE_UNKNOWN
-    assert sensor.attributes["baselines"] == {}
-
-
-async def test_filter_resistance_waits_for_a_settled_airflow(
-    hass: HomeAssistant, device: FakeDevice, config_entry, freezer
-) -> None:
-    hass.states.async_set(POWER, "40", WATT)
-    await _setup(hass, config_entry)
-    for airflow in (110, 160) * 10:  # another band every 2.5 minutes
-        device.registers[653] = device.registers[654] = airflow
-        await _polls(hass, config_entry, freezer, 5)
-    meter = config_entry.runtime_data.meter
-    assert meter.filter_details()["baselines"] == {}
-    assert meter._filter._baselines == {}
-
-
-# --- PTC heater check ----------------------------------------------------------
 
 
 async def test_heater_without_power(

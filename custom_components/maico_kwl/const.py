@@ -37,6 +37,18 @@ BUS_FEEDS: list[tuple[str, str, str | None]] = [
     ("air_quality_bus", CONF_AIR_QUALITY_SOURCE_ENTITY, None),
 ]
 
+# Optional entities of a meter that measures the unit's own power draw
+# (option). The power gives the specific fan power and the COP, the energy
+# the split into ventilation and heating energy.
+CONF_POWER_SOURCE_ENTITY = "power_source_entity"
+CONF_ENERGY_SOURCE_ENTITY = "energy_source_entity"
+
+# (option key, entity-selector device_class filter).
+METER_SOURCES: list[tuple[str, str]] = [
+    (CONF_POWER_SOURCE_ENTITY, "power"),
+    (CONF_ENERGY_SOURCE_ENTITY, "energy"),
+]
+
 # A bus input value is valid on the unit for 10 minutes; without a new one it
 # falls back to its internal sensor. Rewrite well within that, and after a
 # failed write retry every minute until one succeeds: the retries at 9 and 10

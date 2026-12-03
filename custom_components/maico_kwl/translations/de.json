@@ -45,14 +45,16 @@
     "step": {
       "init": {
         "title": "Maico-KWL-Optionen",
-        "description": "Wähle das Zubehör, das an deinem Gerät verbaut ist, und optional Quell-Entitäten, deren Werte zyklisch ans Gerät gesendet werden (die passende Quelle, z. B. Raumtemperatur, muss auf „Bus“ stehen). Ohne Quelle nutzt das Gerät für diesen Wert seinen eigenen Sensor.",
+        "description": "Wähle das Zubehör, das an deinem Gerät verbaut ist, und optional Quell-Entitäten, deren Werte zyklisch ans Gerät gesendet werden (die passende Quelle, z. B. Raumtemperatur, muss auf „Bus“ stehen). Ohne Quelle nutzt das Gerät für diesen Wert seinen eigenen Sensor. Ein Zähler, der nur die Stromaufnahme des Geräts misst, ergänzt die spezifische Ventilatorleistung, den COP, die Jahresarbeitszahl und den Filterwiderstand.",
         "data": {
           "scan_interval": "Abfrageintervall (Sekunden)",
           "write_gap": "Mindestabstand zwischen Schreibzugriffen (Sekunden)",
           "accessories": "Verbautes Zubehör",
           "room_temp_source_entity": "Quell-Entität Raumtemperatur",
           "humidity_source_entity": "Quell-Entität Feuchte",
-          "air_quality_source_entity": "Quell-Entität Luftgüte"
+          "air_quality_source_entity": "Quell-Entität Luftgüte",
+          "power_source_entity": "Leistungsmessung des Geräts",
+          "energy_source_entity": "Energiezähler des Geräts"
         },
         "data_description": {
           "scan_interval": "Wie oft die Werte vom Gerät gelesen werden. 30 Sekunden reichen für die meisten Anwendungen.",
@@ -60,7 +62,9 @@
           "accessories": "Vorbelegt mit dem, was die Integration am Gerät erkannt hat. Entitäten von nicht ausgewähltem Zubehör werden entfernt.",
           "room_temp_source_entity": "Temperatursensor, dessen Wert als Raumtemperatur ans Gerät gesendet wird. Das Gerät nutzt ihn nur, wenn die Raumtemperatur-Quelle auf \"Bus\" steht.",
           "humidity_source_entity": "Feuchtesensor, dessen Wert ans Gerät gesendet wird. Wird nur genutzt, wenn das Gerät die Feuchte über den Bus beziehen soll.",
-          "air_quality_source_entity": "Luftgütesensor (ppm), dessen Wert ans Gerät gesendet wird. Wird nur genutzt, wenn das Gerät die Luftgüte über den Bus beziehen soll."
+          "air_quality_source_entity": "Luftgütesensor (ppm), dessen Wert ans Gerät gesendet wird. Wird nur genutzt, wenn das Gerät die Luftgüte über den Bus beziehen soll.",
+          "power_source_entity": "Leistungssensor (W), der nur die Stromaufnahme dieses Geräts misst, Heizregister am selben Kreis eingeschlossen. Ergänzt die spezifische Ventilatorleistung, den COP, den Filterwiderstand und die Aufteilung der Energie.",
+          "energy_source_entity": "Energiesensor (kWh) desselben Zählers. Optional: ohne ihn wird die Leistung über die Zeit aufsummiert."
         }
       }
     }

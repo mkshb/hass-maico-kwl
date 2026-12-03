@@ -2,7 +2,16 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { KwlDevice } from "../../src/device.ts";
-import { airQualityTile, buildTiles, humidityTile, roomTile } from "../../src/tiles.ts";
+import { factorToday } from "../../src/energy.ts";
+import {
+  airQualityTile,
+  buildTiles,
+  heatRecoveryTile,
+  humidityTile,
+  performanceFactorTile,
+  powerTile,
+  roomTile,
+} from "../../src/tiles.ts";
 import { localize } from "../../src/localize.ts";
 import { fakeHass, type Spec } from "./fake-hass.ts";
 
@@ -108,7 +117,74 @@ test("no data, no tiles; unavailable counts as no data", () => {
 
 test("recovered energy today on the heat recovery tile", () => {
   const s = setup({ heat_recovery_power: { state: "903" } });
-  assert.equal(buildTiles(s.hass, s.device, 3.456, NOW)[0].sub, "3.46 kWh today");
-  assert.equal(buildTiles(s.hass, s.device, 12.44, NOW)[0].sub, "12.4 kWh today");
+  assert.equal(buildTiles(s.hass, s.device, { recovered: 3.456 }, NOW)[0].sub, "3.46 kWh today");
+  assert.equal(buildTiles(s.hass, s.device, { recovered: 12.44 }, NOW)[0].sub, "12.4 kWh today");
   assert.equal(buildTiles(s.hass, s.device, undefined, NOW)[0].sub, undefined);
+});
+
+// The unit's own power meter: the integration names the meter's power sensor
+// on the SPI sensor, the card shows it with the SPI.
+const METER: Record<string, Spec> = {
+  heat_recovery_power: { state: "998" },
+  coefficient_of_performance: { state: "26.3" },
+  specific_fan_power: { state: "0.21", attributes: { power_entity: "sensor.source", heating: false } },
+  annual_performance_factor: { state: "17.8", attributes: { year: 2026 } },
+};
+
+test("the COP goes next to the heat recovery power", () => {
+  const s = setup(METER);
+  const tile = heatRecoveryTile(s.hass, s.device, s.t)!;
+  assert.equal(tile.extra?.value, "COP 26.3");
+  const none = setup({ heat_recovery_power: { state: "998" }, coefficient_of_performance: { state: "unknown" } });
+  assert.equal(heatRecoveryTile(none.hass, none.device, none.t)?.extra, undefined);
+});
+
+test("power tile: the meter's power with the SPI, a warning while heating", () => {
+  let s = setup(METER);
+  let tile = powerTile(s.hass, s.device, s.t)!;
+  assert.equal(tile.value, "1");
+  assert.equal(tile.extra?.value, "0.21");
+  assert.equal(tile.moreInfo, "sensor.source");
+  assert.equal(tile.external, "sensor.source", "the card follows the meter too");
+  assert.equal(tile.warn, undefined);
+
+  s = setup({
+    ...METER,
+    specific_fan_power: { state: "unknown", attributes: { power_entity: "sensor.source", heating: true } },
+  });
+  tile = powerTile(s.hass, s.device, s.t)!;
+  assert.equal(tile.extra, undefined);
+  assert.equal(tile.sub, "A heater is on: SPI and COP paused");
+  assert.equal(tile.warn, true);
+
+  s = setup({ ...METER, specific_fan_power: { state: "unavailable", attributes: { power_entity: "sensor.source" } } });
+  assert.equal(powerTile(s.hass, s.device, s.t), undefined);
+  s = setup({ heat_recovery_power: { state: "998" } });
+  assert.equal(powerTile(s.hass, s.device, s.t), undefined, "no meter, no tile");
+});
+
+test("annual performance factor with today's factor below", () => {
+  const s = setup(METER);
+  let tile = performanceFactorTile(s.hass, s.device, s.t, { recovered: 14.2, ventilation: 0.74 })!;
+  assert.equal(tile.value, "17.8");
+  assert.equal(tile.sub, "2026 · today 19.2");
+  tile = performanceFactorTile(s.hass, s.device, s.t, { recovered: 14.2 })!;
+  assert.equal(tile.sub, "2026");
+  const empty = setup({ annual_performance_factor: { state: "unknown", attributes: { year: 2026 } } });
+  assert.equal(performanceFactorTile(empty.hass, empty.device, empty.t)?.value, "no value");
+});
+
+test("the meter tiles follow the heat recovery", () => {
+  const s = setup({ ...METER, temp_room: { state: "21.4" }, humidity_exhaust: { state: "46" } });
+  assert.deepEqual(
+    buildTiles(s.hass, s.device, undefined, NOW).map((tile) => tile.label),
+    ["tile_room", "tile_humidity", "tile_heat_recovery", "tile_power", "tile_performance_factor"],
+  );
+});
+
+test("today's factor needs ventilation energy", () => {
+  assert.equal(factorToday({ recovered: 14.2, ventilation: 0.74 })?.toFixed(1), "19.2");
+  assert.equal(factorToday({ recovered: 14.2, ventilation: 0 }), undefined);
+  assert.equal(factorToday({ ventilation: 0.74 }), undefined);
+  assert.equal(factorToday(undefined), undefined);
 });

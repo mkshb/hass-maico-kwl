@@ -20,6 +20,13 @@ export const KEY = {
   heatRecoveryEfficiency: "heat_recovery_efficiency",
   heatRecoveryPower: "heat_recovery_power",
   heatRecoveryEnergy: "heat_recovery_energy",
+  // The unit's own power meter
+  specificFanPower: "specific_fan_power",
+  coefficientOfPerformance: "coefficient_of_performance",
+  ventilationEnergy: "ventilation_energy",
+  heatingEnergy: "heating_energy",
+  annualPerformanceFactor: "annual_performance_factor",
+  filterResistance: "filter_resistance",
   // Room values
   roomTempSource: "room_temp_source",
   tempRoom: "temp_room",

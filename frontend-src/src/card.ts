@@ -2,8 +2,8 @@ import { LitElement, css, html, nothing, type PropertyValues } from "lit";
 import { property, state } from "lit/decorators.js";
 
 import { DOMAIN, KwlDevice, maicoDeviceIds } from "./device";
-import { KEY } from "./keys";
 import { REPORTED, controlStyles, renderControls, type Control, type ControlsContext } from "./controls";
+import { ENERGY_KEYS, energyStyles, renderEnergy, type EnergyToday } from "./energy";
 import { renderHeader, headerStyles } from "./header";
 import { browserLocalize, localize } from "./localize";
 import { renderSchematic, schematicStyles } from "./schematic";
@@ -23,7 +23,7 @@ const NARROW_PX = 400;
 const SCHEMATIC_WIDTH = 420;
 // Before the card is rendered: diagram, tiles, controls and a filter.
 const ESTIMATED_CARD_SIZE = 15;
-// How often today's recovered energy is read from the statistics.
+// How often today's energies are read from the statistics.
 const ENERGY_REFRESH_MS = 5 * 60_000;
 // The card's own clock: ages of bus values and the energy refresh follow it,
 // not unrelated updates from HA.
@@ -80,8 +80,8 @@ export class MaicoKwlCard extends LitElement {
 
   private _resizeObserver?: ResizeObserver;
 
-  /** Heat recovered today in kWh, from the recorder statistics. */
-  @state() private _energyToday?: number;
+  /** Today's energies in kWh, from the recorder statistics. */
+  @state() private _energyToday?: EnergyToday;
 
   private _energyFetchedAt = 0;
 
@@ -218,34 +218,51 @@ export class MaicoKwlCard extends LitElement {
     }
   }
 
-  /** The energy sensor counts up for ever; today's share is its change since midnight. */
+  /** The energy sensors count up for ever; today's share is their change since midnight. */
   private async _fetchEnergyToday(): Promise<void> {
-    // Also without an energy entity: no new lookup on every update.
+    // Also without energy entities: no new lookup on every update.
     this._energyFetchedAt = Date.now();
-    const entityId = this._energyEntityId();
-    if (!entityId) {
+    const sources = this._energySources();
+    if (!sources.length) {
       this._energyToday = undefined;
       return;
     }
-    let energy: number | undefined;
-    try {
-      const result = await this.hass!.callWS<{ change?: number | null }>({
-        type: "recorder/statistic_during_period",
-        statistic_id: entityId,
-        calendar: { period: "day" },
-        types: ["change"],
-      });
-      energy = typeof result.change === "number" ? Math.max(0, result.change) : undefined;
-    } catch {
-      // No statistics yet (e.g. a new entity): leave the line out.
-      energy = undefined;
+    const results = await Promise.all(
+      sources.map(async ([field, entityId]) => {
+        try {
+          const result = await this.hass!.callWS<{ change?: number | null }>({
+            type: "recorder/statistic_during_period",
+            statistic_id: entityId,
+            calendar: { period: "day" },
+            types: ["change"],
+          });
+          return [field, typeof result.change === "number" ? Math.max(0, result.change) : undefined] as const;
+        } catch {
+          // No statistics yet (e.g. a new entity): leave that value out.
+          return [field, undefined] as const;
+        }
+      }),
+    );
+    const energy: EnergyToday = {};
+    for (const [field, value] of results) if (value !== undefined) energy[field] = value;
+    // The unit may have changed while the answers were on their way.
+    if (this._energySourcesKey() === sources.map(([, id]) => id).join()) {
+      this._energyToday = Object.keys(energy).length ? energy : undefined;
     }
-    // The unit may have changed while the answer was on its way.
-    if (this._energyEntityId() === entityId) this._energyToday = energy;
   }
 
-  private _energyEntityId(): string | undefined {
-    return (this.hass && this._device())?.entityId(KEY.heatRecoveryEnergy);
+  /** The unit's energy counters, by the field of today's energy they fill. */
+  private _energySources(): [keyof EnergyToday, string][] {
+    const device = this.hass && this._device();
+    if (!device) return [];
+    return ENERGY_KEYS.flatMap(([field, key]) => {
+      const entityId = device.entityId(key);
+      return entityId ? [[field, entityId] as [keyof EnergyToday, string]] : [];
+    });
+  }
+
+  private _energySourcesKey(): string {
+    return this._energySources().map(([, id]) => id).join();
   }
 
   /** Drop the pending change of a control, or only this one if given. */
@@ -299,7 +316,8 @@ export class MaicoKwlCard extends LitElement {
     }
     const tiles = buildTiles(this.hass, device, this._energyToday);
     const busSources = tiles.filter((tile) => tile.bus && tile.moreInfo).map((tile) => tile.moreInfo!);
-    this._watched = [...device.entityIds, ...busSources];
+    const external = tiles.filter((tile) => tile.external).map((tile) => tile.external!);
+    this._watched = [...device.entityIds, ...busSources, ...external];
     this._showsBusValues = busSources.length > 0;
     return html`
       <ha-card class=${this.hass.themes?.darkMode ? "dark" : ""}>
@@ -320,6 +338,7 @@ export class MaicoKwlCard extends LitElement {
             moreInfo: (key) => this._moreInfo(device.entityId(key)),
           })}
           ${renderTiles(this.hass, tiles, (entityId) => this._moreInfo(entityId))}
+          ${renderEnergy(this.hass, device, this._energyToday, (key) => this._moreInfo(device.entityId(key)))}
           ${renderControls(this._controls(device))}
         </div>
       </ha-card>
@@ -337,6 +356,7 @@ export class MaicoKwlCard extends LitElement {
     headerStyles,
     schematicStyles,
     tileStyles,
+    energyStyles,
     controlStyles,
     css`
     /* A block, not the default inline: resize observers skip inline boxes. */
@@ -354,6 +374,8 @@ export class MaicoKwlCard extends LitElement {
       --kwl-poor: #c62828;
       --kwl-fault-bg: #fde7e7;
       --kwl-fault-fg: #9b1c1c;
+      --kwl-power: #757575;
+      --kwl-heating: #e65100;
     }
     ha-card.dark {
       --kwl-bus-bg: #123447;
@@ -365,6 +387,8 @@ export class MaicoKwlCard extends LitElement {
       --kwl-poor: #ef5350;
       --kwl-fault-bg: #4a1c1c;
       --kwl-fault-fg: #ffb4b4;
+      --kwl-power: #b0b0b0;
+      --kwl-heating: #ffa040;
     }
     .content {
       padding: 16px;

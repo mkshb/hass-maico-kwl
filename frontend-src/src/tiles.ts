@@ -1,6 +1,7 @@
 import { css, html, nothing, svg, type TemplateResult } from "lit";
 
 import type { KwlDevice } from "./device";
+import { factorToday, formatKwh, formatNumber, type EnergyToday } from "./energy";
 import { CO2_SENSOR_KEYS, HUMIDITY_SENSOR_KEYS, KEY, VOC_SENSOR_KEYS, type EntityKey } from "./keys";
 import { localize, type StringKey } from "./localize";
 import type { HomeAssistant } from "./types";
@@ -26,6 +27,10 @@ export interface Tile {
   subIcon?: string;
   bus?: { stale: boolean };
   air?: "good" | "moderate" | "poor";
+  /** The sub line is a warning. */
+  warn?: boolean;
+  /** The value comes from an entity outside the unit, which the card follows too. */
+  external?: string;
 }
 
 type T = (key: StringKey, values?: Record<string, string | number>) => string;
@@ -121,20 +126,64 @@ export function airQualityTile(hass: HomeAssistant, device: KwlDevice, t: T, now
   return tile;
 }
 
-export function heatRecoveryTile(hass: HomeAssistant, device: KwlDevice, t: T, energyToday?: number): Tile | undefined {
+export function heatRecoveryTile(hass: HomeAssistant, device: KwlDevice, t: T, energy?: EnergyToday): Tile | undefined {
   const tile = plainTile(device, "tile_heat_recovery", KEY.heatRecoveryPower);
-  if (tile && energyToday !== undefined) {
-    const language = hass.locale?.language ?? hass.language ?? "en";
-    const value = new Intl.NumberFormat(language, { maximumFractionDigits: energyToday < 10 ? 2 : 1 }).format(energyToday);
-    tile.sub = t("energy_today", { value: `${value} kWh` });
+  if (!tile) return undefined;
+  if (energy?.recovered !== undefined) {
+    tile.sub = t("energy_today", { value: formatKwh(hass, energy.recovered) });
+  }
+  const cop = device.format(KEY.coefficientOfPerformance);
+  if (cop) tile.extra = { value: t("cop_extra", { value: cop }), title: t("cop_title") };
+  return tile;
+}
+
+/** The unit's power draw from its own meter, with the specific fan power. */
+export function powerTile(hass: HomeAssistant, device: KwlDevice, t: T): Tile | undefined {
+  // The SPI sensor names the meter's power sensor, also while it has no value.
+  const spi = device.rawStateObj(KEY.specificFanPower);
+  const source = spi?.attributes.power_entity;
+  if (!spi || spi.state === "unavailable" || typeof source !== "string") return undefined;
+  const power = hass.states[source];
+  if (!power || power.state === "unavailable" || power.state === "unknown") return undefined;
+  const tile: Tile = {
+    label: "tile_power",
+    key: KEY.specificFanPower,
+    moreInfo: source,
+    value: hass.formatEntityState(power),
+    external: source,
+  };
+  const value = device.format(KEY.specificFanPower);
+  if (value) tile.extra = { value, title: t("spi_title") };
+  if (spi.attributes.heating === true) {
+    tile.sub = t("power_heating");
+    tile.warn = true;
   }
   return tile;
+}
+
+/** Recovered heat per kWh of ventilation energy: this year, and today below. */
+export function performanceFactorTile(hass: HomeAssistant, device: KwlDevice, t: T, energy?: EnergyToday): Tile | undefined {
+  const stateObj = device.rawStateObj(KEY.annualPerformanceFactor);
+  if (!stateObj || stateObj.state === "unavailable") return undefined;
+  const year = stateObj.attributes.year;
+  const today = factorToday(energy);
+  return {
+    label: "tile_performance_factor",
+    key: KEY.annualPerformanceFactor,
+    moreInfo: device.entityId(KEY.annualPerformanceFactor),
+    value: device.format(KEY.annualPerformanceFactor) ?? t("no_value"),
+    sub: typeof year !== "number"
+      ? undefined
+      : today === undefined
+        ? t("performance_factor_year", { year })
+        : t("performance_factor_today", { year, value: formatNumber(hass, today, 1) }),
+  };
 }
 
 export function buildTiles(
   hass: HomeAssistant,
   device: KwlDevice,
-  energyToday?: number,
+  energy?: EnergyToday,
   now = Date.now(),
 ): Tile[] {
   const t: T = (key, values) => localize(hass, key, values);
@@ -142,7 +191,9 @@ export function buildTiles(
     roomTile(hass, device, t, now),
     humidityTile(hass, device, t, now),
     airQualityTile(hass, device, t, now),
-    heatRecoveryTile(hass, device, t, energyToday),
+    heatRecoveryTile(hass, device, t, energy),
+    powerTile(hass, device, t),
+    performanceFactorTile(hass, device, t, energy),
   ].filter((tile): tile is Tile => tile !== undefined);
 }
 
@@ -174,7 +225,7 @@ export function renderTiles(
                 : nothing}
             </span>
             ${tile.sub
-              ? html`<span class=${tile.bus?.stale ? "tile-sub stale" : "tile-sub"}>
+              ? html`<span class=${tile.bus?.stale || tile.warn ? "tile-sub stale" : "tile-sub"}>
                   ${tile.subIcon
                     ? html`<svg class="sub-icon" viewBox="0 0 24 24" aria-hidden="true">
                         ${svg`<path d=${tile.subIcon}></path>`}

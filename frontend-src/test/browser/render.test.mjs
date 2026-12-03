@@ -1,6 +1,7 @@
 // The card renders its parts in both themes without errors. With Chromium it
-// saves the screenshots the README uses (docs/images/card-{light,dark}.png);
-// other engines write theirs to test/out/ for a look.
+// saves the screenshots the docs use (docs/images/card-{light,dark}.png and
+// card-meter-{light,dark}.png); other engines write theirs to test/out/ for
+// a look.
 
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
@@ -31,6 +32,20 @@ for (const theme of ["light", "dark"]) {
 
     await mkdir(OUT, { recursive: true });
     const name = ENGINE === "chromium" ? `card-${theme}.png` : `${ENGINE}-${theme}.png`;
+    await view.page.locator("#frame").screenshot({ path: join(OUT, name), animations: "disabled" });
+    await view.close();
+  });
+}
+
+for (const theme of ["light", "dark"]) {
+  test(`renders with the unit's power meter in the ${theme} theme`, async () => {
+    const view = await openCard({ theme, meter: true });
+    assert.equal(await view.card.locator(".tile").count(), 6, "tiles");
+    assert.equal(await view.card.locator(".energy-row").count(), 2, "energy rows");
+    assert.deepEqual(view.errors, []);
+
+    await mkdir(OUT, { recursive: true });
+    const name = ENGINE === "chromium" ? `card-meter-${theme}.png` : `${ENGINE}-meter-${theme}.png`;
     await view.page.locator("#frame").screenshot({ path: join(OUT, name), animations: "disabled" });
     await view.close();
   });

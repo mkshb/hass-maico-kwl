@@ -62,12 +62,13 @@ The heat recovered in the running calendar year (counted by the same rules as *H
 energy*) divided by the ventilation energy of the same year. The heating energy is left out, so
 the factor rates the heat recovery against the fans. It starts again on 1 January (local time);
 in the first year it covers the time since the meter was set up. It is unknown until there is
-some ventilation energy. The attributes give the `year` and the two totals, `recovered_energy`
-and `ventilation_energy`.
+some ventilation energy. The attributes give the `year`, the two totals, `recovered_energy`
+and `ventilation_energy`, and `today`, the same factor for today (local time).
 
-The [dashboard card](dashboard-card.md) shows today's factor below it, from the statistics of
-*Heat recovery energy* and *Ventilation energy*. Like *Heat recovery energy*, the factor is an
-estimate.
+`today` counts both over the same intervals. The daily statistics of *Heat recovery energy* and
+*Ventilation energy* would not give it on a day the meter was set up or had a gap: the heat
+recovery energy counts on without the meter. The [dashboard card](dashboard-card.md) shows
+`today` below the factor. Like *Heat recovery energy*, the factor is an estimate.
 
 ## Filter resistance
 

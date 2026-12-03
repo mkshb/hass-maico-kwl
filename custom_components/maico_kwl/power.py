@@ -146,6 +146,12 @@ class PowerMeter:
         self.year = dt_util.now().year
         self.year_recovered_energy = 0.0
         self.year_ventilation_energy = 0.0
+        # The same totals of today (local time), for today's factor: over the
+        # same intervals, unlike the daily statistics of two counters that
+        # may have started at different times.
+        self.day = dt_util.now().date().isoformat()
+        self.day_recovered_energy = 0.0
+        self.day_ventilation_energy = 0.0
         self._recovery = RecoveryIntegrator()
         # Filter resistance, the last remaining days per filter (to see a
         # filter change) and the airflow band with the time it was entered.
@@ -211,6 +217,13 @@ class PowerMeter:
             self.year_ventilation_energy = _stored_float(
                 stored, "year_ventilation_energy"
             )
+        day = stored.get("day")
+        if isinstance(day, str):
+            self.day = day
+            self.day_recovered_energy = _stored_float(stored, "day_recovered_energy")
+            self.day_ventilation_energy = _stored_float(
+                stored, "day_ventilation_energy"
+            )
         self._roll_year()
         filter_data = stored.get("filter")
         if isinstance(filter_data, dict):
@@ -230,6 +243,9 @@ class PowerMeter:
             "year": self.year,
             "year_recovered_energy": self.year_recovered_energy,
             "year_ventilation_energy": self.year_ventilation_energy,
+            "day": self.day,
+            "day_recovered_energy": self.day_recovered_energy,
+            "day_ventilation_energy": self.day_ventilation_energy,
             "filter": self._filter.as_dict(),
             "filter_remaining": self._filter_remaining,
         }
@@ -330,18 +346,24 @@ class PowerMeter:
             self.ventilation_energy += energy
             self._roll_year()
             self.year_ventilation_energy += energy
+            self.day_ventilation_energy += energy
         self._heating_seen = self.heating
         self._save()
 
     # --- Annual performance factor -------------------------------------------
 
     def _roll_year(self) -> None:
-        """Start the totals of a new calendar year."""
-        year = dt_util.now().year
-        if year != self.year:
-            self.year = year
+        """Start the totals of a new calendar year, and those of a new day."""
+        now = dt_util.now()
+        if now.year != self.year:
+            self.year = now.year
             self.year_recovered_energy = 0.0
             self.year_ventilation_energy = 0.0
+            self._save()
+        if (day := now.date().isoformat()) != self.day:
+            self.day = day
+            self.day_recovered_energy = 0.0
+            self.day_ventilation_energy = 0.0
             self._save()
 
     def _add_recovered(self, now: datetime) -> None:
@@ -356,6 +378,7 @@ class PowerMeter:
         )
         if energy > 0:
             self.year_recovered_energy += energy
+            self.day_recovered_energy += energy
             self._save()
 
     @property
@@ -368,11 +391,17 @@ class PowerMeter:
         )
 
     def year_totals(self) -> dict[str, Any]:
-        """The year and the two totals the factor is made of."""
+        """The year and the two totals the factor is made of, and today's factor."""
+        today = None
+        if self.day == dt_util.now().date().isoformat():
+            today = performance_factor(
+                self.day_recovered_energy, self.day_ventilation_energy
+            )
         return {
             "year": self.year,
             "recovered_energy": round(self.year_recovered_energy, 3),
             "ventilation_energy": round(self.year_ventilation_energy, 3),
+            "today": today,
         }
 
     # --- Values ----------------------------------------------------------

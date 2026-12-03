@@ -112,7 +112,7 @@ export function meterStates() {
     heating_energy: { state: "0.0", unit: "kWh", precision: 2 },
     annual_performance_factor: {
       state: "17.8", precision: 1,
-      attributes: { year: 2026, recovered_energy: 1089.4, ventilation_energy: 61.2 },
+      attributes: { year: 2026, recovered_energy: 1089.4, ventilation_energy: 61.2, today: 18.8 },
     },
     filter_resistance: {
       state: "6.4", unit: "%", precision: 0,

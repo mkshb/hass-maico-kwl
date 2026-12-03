@@ -16,7 +16,7 @@ test("the meter adds COP, power and the annual performance factor", async () => 
   assert.equal(await view.card.locator(".tile").count(), 6);
   assert.match(await tile(view, /^\s*Heat recovery/).textContent(), /903 W\s*COP 23\.8/);
   assert.match(await tile(view, /^\s*Power/).textContent(), /38 W\s*0\.24 Wh\/m³/);
-  // Today: 12.4 kWh recovered on 0.66 kWh of ventilation energy.
+  // Today's factor comes from the integration (attribute "today").
   assert.match(await tile(view, /^\s*Annual performance factor/).textContent(), /17\.8\s*2026 · today 18\.8/);
 
   await tile(view, /^\s*Power/).click();
@@ -44,6 +44,15 @@ test("today's energy: recovered heat against the ventilation energy", async () =
   ]);
   await energy.locator(".energy-row").nth(1).click();
   assert.deepEqual(await view.moreInfo(), ["sensor.maico_ventilation_energy"]);
+  await view.close();
+});
+
+test("on the meter's first day the statistics do not give today's factor", async () => {
+  // Recovered heat counted since midnight, ventilation energy only since the
+  // meter was set up: 12.4 / 0.07 would be 177.
+  const view = await openCard({ meter: true, meterEnergy: { ventilation_energy: 0.07, heating_energy: 0 } });
+  assert.match(await view.card.locator(".energy").textContent(), /Factor 18\.8/);
+  assert.match(await tile(view, /^\s*Annual performance factor/).textContent(), /today 18\.8/);
   await view.close();
 });
 

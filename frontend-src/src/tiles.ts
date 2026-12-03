@@ -1,7 +1,7 @@
 import { css, html, nothing, svg, type TemplateResult } from "lit";
 
 import type { KwlDevice } from "./device";
-import { factorToday, formatKwh, formatNumber, type EnergyToday } from "./energy";
+import { formatKwh, formatNumber, type EnergyToday } from "./energy";
 import { CO2_SENSOR_KEYS, HUMIDITY_SENSOR_KEYS, KEY, VOC_SENSOR_KEYS, type EntityKey } from "./keys";
 import { localize, type StringKey } from "./localize";
 import type { HomeAssistant } from "./types";
@@ -162,11 +162,11 @@ export function powerTile(hass: HomeAssistant, device: KwlDevice, t: T): Tile | 
 }
 
 /** Recovered heat per kWh of ventilation energy: this year, and today below. */
-export function performanceFactorTile(hass: HomeAssistant, device: KwlDevice, t: T, energy?: EnergyToday): Tile | undefined {
+export function performanceFactorTile(hass: HomeAssistant, device: KwlDevice, t: T): Tile | undefined {
   const stateObj = device.rawStateObj(KEY.annualPerformanceFactor);
   if (!stateObj || stateObj.state === "unavailable") return undefined;
   const year = stateObj.attributes.year;
-  const today = factorToday(energy);
+  const today = typeof stateObj.attributes.today === "number" ? stateObj.attributes.today : undefined;
   return {
     label: "tile_performance_factor",
     key: KEY.annualPerformanceFactor,
@@ -193,7 +193,7 @@ export function buildTiles(
     airQualityTile(hass, device, t, now),
     heatRecoveryTile(hass, device, t, energy),
     powerTile(hass, device, t),
-    performanceFactorTile(hass, device, t, energy),
+    performanceFactorTile(hass, device, t),
   ].filter((tile): tile is Tile => tile !== undefined);
 }
 

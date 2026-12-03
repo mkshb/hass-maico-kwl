@@ -128,7 +128,7 @@ const METER: Record<string, Spec> = {
   heat_recovery_power: { state: "998" },
   coefficient_of_performance: { state: "26.3" },
   specific_fan_power: { state: "0.21", attributes: { power_entity: "sensor.source", heating: false } },
-  annual_performance_factor: { state: "17.8", attributes: { year: 2026 } },
+  annual_performance_factor: { state: "17.8", attributes: { year: 2026, today: 19.2 } },
 };
 
 test("the COP goes next to the heat recovery power", () => {
@@ -164,11 +164,12 @@ test("power tile: the meter's power with the SPI, a warning while heating", () =
 });
 
 test("annual performance factor with today's factor below", () => {
-  const s = setup(METER);
-  let tile = performanceFactorTile(s.hass, s.device, s.t, { recovered: 14.2, ventilation: 0.74 })!;
+  let s = setup(METER);
+  let tile = performanceFactorTile(s.hass, s.device, s.t)!;
   assert.equal(tile.value, "17.8");
   assert.equal(tile.sub, "2026 · today 19.2");
-  tile = performanceFactorTile(s.hass, s.device, s.t, { recovered: 14.2 })!;
+  s = setup({ ...METER, annual_performance_factor: { state: "17.8", attributes: { year: 2026, today: null } } });
+  tile = performanceFactorTile(s.hass, s.device, s.t)!;
   assert.equal(tile.sub, "2026");
   const empty = setup({ annual_performance_factor: { state: "unknown", attributes: { year: 2026 } } });
   assert.equal(performanceFactorTile(empty.hass, empty.device, empty.t)?.value, "no value");
@@ -182,9 +183,10 @@ test("the meter tiles follow the heat recovery", () => {
   );
 });
 
-test("today's factor needs ventilation energy", () => {
-  assert.equal(factorToday({ recovered: 14.2, ventilation: 0.74 })?.toFixed(1), "19.2");
-  assert.equal(factorToday({ recovered: 14.2, ventilation: 0 }), undefined);
-  assert.equal(factorToday({ ventilation: 0.74 }), undefined);
-  assert.equal(factorToday(undefined), undefined);
+test("today's factor comes from the integration, not from the statistics", () => {
+  // The statistics of the two counters cover different times on the day the
+  // meter started (14.2 kWh against 0.07 kWh would give 203).
+  assert.equal(factorToday(setup(METER).device), 19.2);
+  const none = setup({ annual_performance_factor: { state: "17.8", attributes: { year: 2026, today: null } } });
+  assert.equal(factorToday(none.device), undefined);
 });

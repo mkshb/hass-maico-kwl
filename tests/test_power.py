@@ -342,6 +342,8 @@ async def test_annual_performance_factor(
     assert factor.attributes["year"] == year
     assert factor.attributes["ventilation_energy"] == pytest.approx(0.01)
     assert factor.attributes["recovered_energy"] == pytest.approx(HEAT / 12 / 1000, abs=0.001)
+    # Today's factor covers the same intervals (here: all of them).
+    assert factor.attributes["today"] == float(factor.state)
 
     # Heating energy does not count, neither does heat while the heater is on.
     device.registers[803] = 1
@@ -360,7 +362,35 @@ async def test_annual_performance_factor(
     assert factor.state == STATE_UNKNOWN
     assert factor.attributes["year"] == year + 1
     assert factor.attributes["recovered_energy"] == 0.0
+    assert factor.attributes["today"] is None  # a new day as well
     assert _energy(hass, config_entry, "heating_energy") == pytest.approx(0.49)
+
+
+async def test_today_factor_starts_each_day(
+    hass: HomeAssistant, device: FakeDevice, config_entry, freezer
+) -> None:
+    """The year goes on at midnight, today's totals start again."""
+    year = dt_util.now().year
+    freezer.move_to(
+        dt_util.as_utc(datetime(year, 6, 1, 23, 50, tzinfo=dt_util.get_default_time_zone()))
+    )
+    hass.states.async_set(ENERGY, "10.0", KWH)
+    await _setup(hass, config_entry, BOTH)
+    freezer.tick(timedelta(minutes=5))
+    await _refresh(hass, config_entry)
+    await _reading(hass, freezer, ENERGY, "10.01", KWH)  # 00:00 next day
+    factor = _state(hass, config_entry, "annual_performance_factor")
+    assert factor.attributes["today"] == 0.0  # no heat counted today yet
+    assert float(factor.state) > 0
+
+    freezer.tick(timedelta(minutes=5))
+    await _refresh(hass, config_entry)
+    await _reading(hass, freezer, ENERGY, "10.02", KWH)
+    factor = _state(hass, config_entry, "annual_performance_factor")
+    # The poll at 00:05 adds the heat since 23:55 to the new day.
+    assert factor.attributes["today"] == pytest.approx(
+        round(HEAT * 10 / 60 / 1000 / 0.02, 1), abs=0.1
+    )
 
 
 async def test_year_totals_are_stored(

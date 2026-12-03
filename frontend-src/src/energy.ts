@@ -19,14 +19,14 @@ export const ENERGY_KEYS: [keyof EnergyToday, EntityKey][] = [
   ["heating", KEY.heatingEnergy],
 ];
 
-// Below this much ventilation energy (a meter's resolution) there is no
-// factor yet.
-const MIN_FACTOR_ENERGY = 0.001;
-
-/** Recovered heat per kWh the fans drew today. */
-export function factorToday(energy: EnergyToday | undefined): number | undefined {
-  if (energy?.recovered === undefined || energy.ventilation === undefined) return undefined;
-  return energy.ventilation >= MIN_FACTOR_ENERGY ? energy.recovered / energy.ventilation : undefined;
+/**
+ * Recovered heat per kWh the fans drew today. The integration counts both
+ * over the same intervals; the daily statistics of the two counters would
+ * not match on a day the meter started or had a gap.
+ */
+export function factorToday(device: KwlDevice): number | undefined {
+  const today = device.attribute<unknown>(KEY.annualPerformanceFactor, "today");
+  return typeof today === "number" ? today : undefined;
 }
 
 export function formatNumber(hass: HomeAssistant, value: number, digits: number): string {
@@ -67,7 +67,7 @@ export function renderEnergy(
     rows.push({ label: "energy_heating", key: KEY.heatingEnergy, value: energy.heating, kind: "heating" });
   }
   const max = Math.max(...rows.map((row) => row.value));
-  const factor = factorToday(energy);
+  const factor = factorToday(device);
 
   return html`
     <div class="energy">

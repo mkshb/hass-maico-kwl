@@ -3,7 +3,8 @@
 [README](../README.md) | [Documentation overview](../README.md#documentation)
 
 Some useful values have no register of their own. They are calculated from the registers that are
-there, and each is only created when the unit has all the registers it needs.
+there, and each is only created when the unit has all the registers it needs. With a meter of the
+unit's power draw there are more, see [Power meter](power-meter.md).
 
 > [!NOTE]
 > *Heat recovery power* and *Heat recovery energy* are **estimates**, not a heat meter reading.

@@ -3,6 +3,44 @@
 What changed in each version of the Maico KWL integration, newest first. The text of each
 [GitHub release](https://github.com/mkshb/hass-maico-kwl/releases) is taken from here.
 
+## 0.7.0 (2026-12-03)
+
+The unit's own power meter: how efficiently the fans move the air, how much heat comes back per
+kWh, and whether the filters clog.
+
+### What's new
+
+- **Power meter of the unit.** Under **Configure** you can pick the power sensor and, optionally,
+  the energy sensor of a meter that measures the unit only (a smart plug or a sub-meter on its
+  circuit; a PTC heater or ZP1 reheating register on the same circuit is fine). Without a meter
+  nothing changes. Details: [Power meter](https://github.com/mkshb/hass-maico-kwl/blob/main/docs/power-meter.md).
+- **Specific fan power and COP.** *Specific fan power* (Wh/m³) is the electricity per cubic metre
+  of air, based on the mean of supply and exhaust airflow. *Coefficient of performance* is the
+  recovered heat per watt of electricity. Both pause while a heater may be on: the PTC heater or
+  the reheating relay is on, or the meter shows more than 300 W.
+- **Ventilation and heating energy.** The energy the unit draws is split into *Ventilation
+  energy* and *Heating energy* (kWh), ready for the energy dashboard. The totals are kept across
+  restarts.
+- **Annual performance factor.** The heat recovered in the running calendar year per kWh of
+  ventilation energy, starting again on 1 January.
+- **Filter resistance.** How much more power the fans need for the same air than after the last
+  filter change, in %. The power is scaled to one airflow, so a linear sensor control that changes
+  the airflow does not disturb it. A filter change, in Home Assistant or on the unit, starts it
+  anew.
+- **PTC heater check.** *PTC heater without power* turns on when the unit reports its PTC heater
+  on for 5 minutes, but the meter sees no more than the fans draw.
+- **Dashboard card.** With a meter, the heat recovery tile shows the COP, a *Power* tile the
+  meter's power with the specific fan power, and an *Annual performance factor* tile today's
+  factor as well. *Energy today* compares the heat recovered today with the electricity of the
+  ventilation and, if one ran, of a heater. The filter resistance shows below the filter bar.
+
+### Do I need to do anything?
+
+- **Update and restart**, then reload the dashboard in the browser once.
+- **Have a meter of the unit's power draw?** Pick its sensors under **Configure**. The values
+  start with the setup: the annual performance factor covers the time since then, and the filter
+  resistance learns its references from then until the next filter change.
+
 ## 0.6.0 (2026-11-26)
 
 Writes to the unit keep their distance, and a unit that stops answering shows up under Repairs.

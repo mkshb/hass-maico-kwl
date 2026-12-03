@@ -25,7 +25,7 @@ without regard to upper and lower case.
 To change host, port or Modbus address later, use **Reconfigure** on the integration. The unit is
 probed again; entities that are still found keep their IDs, names and history. If the connection
 points somewhere else, a manual accessory choice is dropped and detection decides again. The scan
-interval and the bus source entities are kept. The entry title follows the new host, unless you
+interval, the bus source entities and the power meter are kept. The entry title follows the new host, unless you
 renamed the entry.
 
 ## Options
@@ -35,8 +35,10 @@ Use **Configure** on the integration to:
 - change the **scan interval**,
 - change the **least time between writes** (default `30` seconds, 0 to 300, see
   [How data is updated](#how-data-is-updated)),
-- choose the **fitted accessories** (see [Accessories](#accessories)), and
-- pick a **source entity** for each "bus" input (room temperature, humidity, air quality).
+- choose the **fitted accessories** (see [Accessories](#accessories)),
+- pick a **source entity** for each "bus" input (room temperature, humidity, air quality), and
+- pick the **power meter** of the unit: a power sensor and, optionally, an energy sensor of a
+  meter that measures this unit only (see [Power meter](power-meter.md)).
 
 The accessories are preselected with your own choice, or without one with what discovery detected.
 Only accessories the unit answers to are listed; while no discovery result is stored, the choice is
@@ -45,8 +47,8 @@ also after *Rediscover registers*; select the detected accessories again to let 
 The choice only covers the accessories listed when you made it: one the unit answers to only later
 (fitted afterwards, or added in a new version of the integration) is detected as usual.
 
-For the bus source entities, see [Bus inputs](bus-inputs.md). Changing the options reloads the
-integration.
+For the bus source entities, see [Bus inputs](bus-inputs.md). Without a power meter, the values
+that need it are not created. Changing the options reloads the integration.
 
 ## Accessories
 
@@ -117,7 +119,7 @@ instead: your choice stays in force for the accessories it covered.
 ## Removal
 
 1. **Settings > Devices & Services > Maico KWL > ⋮ > Delete**. This removes the device and all of
-   its entities.
+   its entities, and the energy totals stored for the [power meter](power-meter.md).
 2. Delete automations created from the blueprints, and the blueprints themselves under
    **Settings > Automations & Scenes > Blueprints** if you no longer need them.
 3. Remove the integration files: in HACS open "Maico KWL" and choose **Remove**, or delete

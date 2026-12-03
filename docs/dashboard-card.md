@@ -12,6 +12,15 @@ set up, so there is nothing to download and no dashboard resource to add.
   </tr>
 </table>
 
+With a [power meter](power-meter.md) of the unit, the card shows its values as well:
+
+<table>
+  <tr>
+    <td><img src="images/card-meter-light.png" alt="Maico KWL card with a power meter, light theme" width="380"></td>
+    <td><img src="images/card-meter-dark.png" alt="Maico KWL card with a power meter, dark theme" width="380"></td>
+  </tr>
+</table>
+
 *The screenshots are rendered by the card's automated test with example values.*
 
 ## Adding the card
@@ -42,13 +51,20 @@ the new card.
   temperature source* is "Bus". Air quality shows the highest CO2 sensor, without one the highest
   VOC sensor, without one the bus value. It gets a coloured dot (up to 800 ppm good, up to
   1400 ppm moderate, above poor); the same limits apply to a VOC value.
+- **Power meter** (only with a [power meter](power-meter.md)): the COP next to the heat recovery
+  power, a *Power* tile with the meter's power and the specific fan power, and the *Annual
+  performance factor* with today's factor below it. While a heater may be on, the *Power* tile
+  says in orange that the specific fan power and the COP pause. *Energy today* compares the heat
+  recovered today with the electricity of the ventilation, and of a heater if one ran, as bars on
+  one scale, with today's factor.
 - **Controls**: operating mode, boost, season and, below them, the ventilation level. The level bar
   shows the level that runs; where the unit picks it itself (*Auto time*, *Auto sensor*) or runs
   another one (off, boost) it is locked. The off level is locked while *Disable off level* is on.
   A change of mode, boost or level shows at once and pulses until the unit reports it, which can
   take a few seconds; after 35 seconds, or when sending fails, the card shows the reported value
   again. A tap on the season opens its entity to switch between summer and winter.
-- **Filters**: remaining days of every fitted filter and the date of the next change.
+- **Filters**: remaining days of every fitted filter and the date of the next change. With a power
+  meter, the filter resistance and since when it is measured.
 - **Notices and faults**: a chip in the header while the unit reports any, with the messages by
   name when tapped. The bypass notice is left out, the diagram already shows it.
 

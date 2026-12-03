@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 import pytest
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
@@ -21,6 +23,7 @@ POWER = "sensor.kwl_power"
 ENERGY = "sensor.kwl_energy"
 WATT = {"unit_of_measurement": "W", "device_class": "power"}
 KWH = {"unit_of_measurement": "kWh", "device_class": "energy"}
+BOTH = {CONF_POWER_SOURCE_ENTITY: POWER, CONF_ENERGY_SOURCE_ENTITY: ENERGY}
 
 # The simulated unit: 150 m3/h supply, 148 m3/h exhaust, intake -5.0 degC,
 # supply 18.0 degC: 150 * 0.34 * 23 = 1173 W recovered.
@@ -208,3 +211,102 @@ async def test_diagnostics_show_the_meter(
     assert diag["meter"]["power_entity"] == POWER
     assert diag["meter"]["power"] == 38
     assert diag["meter"]["heating"] is False
+
+
+# --- Energy split ------------------------------------------------------------
+
+
+def _energy(hass: HomeAssistant, entry, key: str) -> float:
+    return float(_state(hass, entry, key).state)
+
+
+async def _reading(hass: HomeAssistant, freezer, entity: str, value: str, attrs) -> None:
+    freezer.tick(timedelta(minutes=5))
+    hass.states.async_set(entity, value, attrs)
+    await hass.async_block_till_done()
+
+
+async def test_energy_split(
+    hass: HomeAssistant, device: FakeDevice, config_entry, freezer
+) -> None:
+    """What the meter counts goes to heating while a heater may have been on."""
+    hass.states.async_set(POWER, "38", WATT)
+    hass.states.async_set(ENERGY, "10.0", KWH)
+    await _setup(hass, config_entry, BOTH)
+    state = _state(hass, config_entry, "ventilation_energy")
+    assert state.state == "0.0"
+    assert state.attributes["state_class"] == "total_increasing"
+    assert state.attributes["unit_of_measurement"] == "kWh"
+
+    await _reading(hass, freezer, ENERGY, "10.01", KWH)
+    assert _energy(hass, config_entry, "ventilation_energy") == pytest.approx(0.01)
+
+    device.registers[803] = 1  # PTC heater on
+    await _refresh(hass, config_entry)
+    await _reading(hass, freezer, ENERGY, "10.11", KWH)
+    assert _energy(hass, config_entry, "heating_energy") == pytest.approx(0.1)
+
+    # Off again: the interval it was still on in counts as heating too.
+    device.registers[803] = 0
+    await _refresh(hass, config_entry)
+    await _reading(hass, freezer, ENERGY, "10.12", KWH)
+    assert _energy(hass, config_entry, "heating_energy") == pytest.approx(0.11)
+    await _reading(hass, freezer, ENERGY, "10.13", KWH)
+    assert _energy(hass, config_entry, "ventilation_energy") == pytest.approx(0.02)
+
+
+async def test_energy_skips_resets_and_jumps(
+    hass: HomeAssistant, device: FakeDevice, config_entry, freezer
+) -> None:
+    hass.states.async_set(ENERGY, "10.0", KWH)
+    await _setup(hass, config_entry, {CONF_ENERGY_SOURCE_ENTITY: ENERGY})
+
+    await _reading(hass, freezer, ENERGY, "0.5", KWH)  # meter reset
+    await _reading(hass, freezer, ENERGY, STATE_UNAVAILABLE, KWH)
+    await _reading(hass, freezer, ENERGY, "0.51", KWH)  # bridged
+    assert _energy(hass, config_entry, "ventilation_energy") == pytest.approx(0.01)
+
+    await _reading(hass, freezer, ENERGY, "100.51", KWH)  # 100 kWh in 5 min
+    assert _energy(hass, config_entry, "ventilation_energy") == pytest.approx(0.01)
+
+    await _reading(hass, freezer, ENERGY, "100520", {**KWH, "unit_of_measurement": "Wh"})
+    assert _energy(hass, config_entry, "ventilation_energy") == pytest.approx(0.02)
+
+
+async def test_energy_from_power_alone(
+    hass: HomeAssistant, device: FakeDevice, config_entry, freezer
+) -> None:
+    """Without an energy sensor the power is held between readings and polls."""
+    hass.states.async_set(POWER, "40", WATT)
+    await _setup(hass, config_entry)
+    for _ in range(6):  # 40 W for 30 min, the meter reports no change
+        freezer.tick(timedelta(minutes=5))
+        await _refresh(hass, config_entry)
+    assert _energy(hass, config_entry, "ventilation_energy") == pytest.approx(0.02)
+
+    hass.states.async_set(POWER, "1200", WATT)  # a heater starts
+    await hass.async_block_till_done()
+    freezer.tick(timedelta(minutes=30))  # longer than the maximum gap
+    await _refresh(hass, config_entry)
+    assert _energy(hass, config_entry, "heating_energy") == 0.0
+    freezer.tick(timedelta(minutes=5))
+    await _refresh(hass, config_entry)
+    assert _energy(hass, config_entry, "heating_energy") == pytest.approx(0.1)
+
+
+async def test_energy_totals_are_stored(
+    hass: HomeAssistant, device: FakeDevice, config_entry, freezer, hass_storage
+) -> None:
+    hass.states.async_set(ENERGY, "10.0", KWH)
+    await _setup(hass, config_entry, {CONF_ENERGY_SOURCE_ENTITY: ENERGY})
+    await _reading(hass, freezer, ENERGY, "10.5", KWH)
+
+    key = f"{DOMAIN}.{config_entry.entry_id}.meter"
+    assert await hass.config_entries.async_reload(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass_storage[key]["data"]["ventilation_energy"] == pytest.approx(0.5)
+    assert _energy(hass, config_entry, "ventilation_energy") == pytest.approx(0.5)
+
+    assert await hass.config_entries.async_remove(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert key not in hass_storage

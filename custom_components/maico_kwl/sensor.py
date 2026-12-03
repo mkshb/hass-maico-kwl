@@ -29,6 +29,7 @@ from .derived import (
     MAX_RECOVERY_POWER,
     DerivedDef,
     heat_recovery_power,
+    max_energy_gap,
     recovery_counts,
 )
 from .entity import (
@@ -46,12 +47,6 @@ PARALLEL_UPDATES = 0
 # to Home Assistant's clock flips by 1 s between polls. Smaller changes than
 # this are not shown, so the state does not change on every poll.
 CLOCK_TOLERANCE = 2  # seconds
-
-# Longer gaps between two readings (e.g. missed polls) are not integrated,
-# since the power in between is unknown. A long scan interval widens the gap:
-# two polls are always one interval apart.
-MAX_ENERGY_GAP = timedelta(minutes=10)
-MAX_ENERGY_GAP_INTERVALS = 2
 
 
 @dataclass(frozen=True)
@@ -89,6 +84,26 @@ METER_SENSORS: list[MeterSensorDef] = [
         lambda meter: meter.coefficient_of_performance,
         lambda meter: {"heating": meter.heating},
         precision=1,
+    ),
+    MeterSensorDef(
+        "ventilation_energy",
+        (),
+        lambda meter: round(meter.ventilation_energy, 3),
+        needs_power=False,
+        unit="kWh",
+        device_class="energy",
+        state_class="total_increasing",
+        precision=2,
+    ),
+    MeterSensorDef(
+        "heating_energy",
+        (),
+        lambda meter: round(meter.heating_energy, 3),
+        needs_power=False,
+        unit="kWh",
+        device_class="energy",
+        state_class="total_increasing",
+        precision=2,
     ),
 ]
 
@@ -361,10 +376,6 @@ class MaicoHeatRecoveryEnergySensor(MaicoDerivedEntity, RestoreSensor):
         self._add_reading()
         super()._handle_coordinator_update()
 
-    def _max_gap(self) -> timedelta:
-        interval = self.coordinator.update_interval or timedelta(0)
-        return max(MAX_ENERGY_GAP, interval * MAX_ENERGY_GAP_INTERVALS)
-
     def _add_reading(self) -> None:
         if not self.coordinator.last_update_success:
             # A failed poll keeps the previous data; it is no new reading. The
@@ -388,7 +399,7 @@ class MaicoHeatRecoveryEnergySensor(MaicoDerivedEntity, RestoreSensor):
         if self._last is not None:
             last_time, last_power = self._last
             elapsed = now - last_time
-            if elapsed <= self._max_gap():
+            if elapsed <= max_energy_gap(self.coordinator.update_interval):
                 hours = elapsed.total_seconds() / 3600
                 self._energy += (last_power + power) / 2 * hours / 1000
         self._last = (now, power)

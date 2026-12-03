@@ -566,6 +566,12 @@
       },
       "coefficient_of_performance": {
         "name": "Leistungszahl"
+      },
+      "ventilation_energy": {
+        "name": "Energie Lüftung"
+      },
+      "heating_energy": {
+        "name": "Energie Heizung"
       }
     },
     "switch": {

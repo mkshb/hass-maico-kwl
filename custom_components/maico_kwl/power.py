@@ -3,15 +3,23 @@
 The user picks the power (and optionally the energy) sensor of a meter that
 measures this unit alone, heaters on the same circuit included. Together with
 the polled registers that gives the specific fan power (SPI) and the
-coefficient of performance (COP) of the heat recovery.
+coefficient of performance (COP) of the heat recovery. The energy the unit
+draws is split into ventilation energy and heating energy (while a heater may
+be on); the totals are kept in a store of their own.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any
 
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfPower
+from homeassistant.const import (
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+    UnitOfEnergy,
+    UnitOfPower,
+)
 from homeassistant.core import (
     Event,
     EventStateChangedData,
@@ -20,20 +28,29 @@ from homeassistant.core import (
     callback,
 )
 from homeassistant.helpers.event import async_track_state_change_event
-from homeassistant.util.unit_conversion import PowerConverter
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+from homeassistant.util.unit_conversion import EnergyConverter, PowerConverter
 
+from .const import DOMAIN
 from .coordinator import MaicoCoordinator
 from .derived import (
     HEAT_RECOVERY_SOURCES,
+    MAX_UNIT_POWER,
     coefficient_of_performance,
     heat_recovery_power,
     heating_active,
+    max_energy_gap,
     recovery_counts,
     specific_fan_power,
     valid_input,
 )
 
 SPI_SOURCES = ("airflow_supply", "airflow_exhaust")
+
+STORAGE_VERSION = 1
+# The totals are written at most this often, and on unload.
+SAVE_DELAY = 60  # seconds
 
 
 def _number(state: State | None) -> float | None:
@@ -59,17 +76,39 @@ def power_in_watt(state: State | None) -> float | None:
     return PowerConverter.convert(value, unit, UnitOfPower.WATT)
 
 
+def energy_in_kwh(state: State | None) -> float | None:
+    """The energy of a source entity in kWh (no unit counts as kWh)."""
+    value = _number(state)
+    if value is None:
+        return None
+    unit = state.attributes.get("unit_of_measurement") if state else None
+    if unit is None or unit == UnitOfEnergy.KILO_WATT_HOUR:
+        return value
+    if unit not in EnergyConverter.VALID_UNITS:
+        return None
+    return EnergyConverter.convert(value, unit, UnitOfEnergy.KILO_WATT_HOUR)
+
+
+def _stored_float(data: dict[str, Any], key: str) -> float:
+    value = data.get(key)
+    return float(value) if isinstance(value, (int, float)) else 0.0
+
+
 class PowerMeter:
     """Follows the meter's entities and the polls of the unit."""
 
     def __init__(
         self,
         hass: HomeAssistant,
+        entry_id: str,
         coordinator: MaicoCoordinator,
         power_entity: str | None,
         energy_entity: str | None,
     ) -> None:
         self._hass = hass
+        self._store: Store[dict[str, Any]] = Store(
+            hass, STORAGE_VERSION, self.storage_key(entry_id)
+        )
         self.coordinator = coordinator
         self.power_entity = power_entity
         self.energy_entity = energy_entity
@@ -77,11 +116,41 @@ class PowerMeter:
         self.power: float | None = None
         self._listeners: list[Callable[[], None]] = []
         self._unsubscribe: list[Callable[[], None]] = []
+        # Energy drawn so far, in kWh, split by whether a heater may be on.
+        self.ventilation_energy = 0.0
+        self.heating_energy = 0.0
+        # Last reading of the energy sensor: time, kWh.
+        self._last_energy: tuple[datetime, float] | None = None
+        # Without an energy sensor the power is integrated: time and power
+        # in W of the last step.
+        self._last_step: tuple[datetime, float | None] | None = None
+        # Whether a heater may have been on since the last energy was added.
+        self._heating_seen = False
+
+    @staticmethod
+    def storage_key(entry_id: str) -> str:
+        return f"{DOMAIN}.{entry_id}.meter"
+
+    @staticmethod
+    async def async_remove_store(hass: HomeAssistant, entry_id: str) -> None:
+        """Delete the stored totals of a removed entry."""
+        await Store[dict[str, Any]](
+            hass, STORAGE_VERSION, PowerMeter.storage_key(entry_id)
+        ).async_remove()
 
     async def async_start(self) -> None:
         """Read the current values and follow the meter and the polls."""
+        stored = await self._store.async_load()
+        if isinstance(stored, dict):
+            self._restore(stored)
+        now = dt_util.utcnow()
         if self.power_entity:
             self.power = power_in_watt(self._hass.states.get(self.power_entity))
+            self._last_step = (now, self.power)
+        if self.energy_entity:
+            energy = energy_in_kwh(self._hass.states.get(self.energy_entity))
+            self._last_energy = None if energy is None else (now, energy)
+        self._heating_seen = self.heating
         sources = [e for e in (self.power_entity, self.energy_entity) if e]
         self._unsubscribe.append(
             async_track_state_change_event(self._hass, sources, self._handle_source)
@@ -95,8 +164,22 @@ class PowerMeter:
             self._unsubscribe.pop()()
 
     async def async_stop(self) -> None:
-        """Stop, on unload of the entry."""
+        """Stop and store the totals, on unload of the entry."""
         self.stop()
+        await self._store.async_save(self._data())
+
+    def _restore(self, stored: dict[str, Any]) -> None:
+        self.ventilation_energy = _stored_float(stored, "ventilation_energy")
+        self.heating_energy = _stored_float(stored, "heating_energy")
+
+    def _data(self) -> dict[str, Any]:
+        return {
+            "ventilation_energy": self.ventilation_energy,
+            "heating_energy": self.heating_energy,
+        }
+
+    def _save(self) -> None:
+        self._store.async_delay_save(self._data, SAVE_DELAY)
 
     @callback
     def async_add_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
@@ -110,15 +193,69 @@ class PowerMeter:
 
     @callback
     def _handle_source(self, event: Event[EventStateChangedData]) -> None:
+        now = dt_util.utcnow()
+        new_state = event.data["new_state"]
         if event.data["entity_id"] == self.power_entity:
-            self.power = power_in_watt(event.data["new_state"])
+            self._integrate_power(now)
+            self.power = power_in_watt(new_state)
+            if self._last_step is not None:
+                self._last_step = (now, self.power)
+            if self.heating:
+                self._heating_seen = True
+        if event.data["entity_id"] == self.energy_entity:
+            self._read_energy(now, energy_in_kwh(new_state))
         self._notify()
 
     @callback
     def _handle_poll(self) -> None:
         if not self.coordinator.last_update_success:
             return
+        if self.heating:
+            self._heating_seen = True
+        self._integrate_power(dt_util.utcnow())
         self._notify()
+
+    # --- Energy split --------------------------------------------------------
+
+    def _read_energy(self, now: datetime, energy: float | None) -> None:
+        """A new reading of the energy sensor: add what was drawn since the last."""
+        if energy is None:
+            return  # unavailable for a while: bridged by the next reading
+        last = self._last_energy
+        self._last_energy = (now, energy)
+        if last is None:
+            return
+        last_time, last_energy = last
+        drawn = energy - last_energy
+        hours = max((now - last_time).total_seconds(), 60) / 3600
+        if drawn <= 0 or drawn > MAX_UNIT_POWER / 1000 * hours:
+            # A reset or replaced meter, or no consumption: nothing to add.
+            return
+        self._add_energy(drawn)
+
+    def _integrate_power(self, now: datetime) -> None:
+        """Without an energy sensor: add the power held since the last step."""
+        if self.energy_entity or self._last_step is None:
+            return
+        last_time, last_power = self._last_step
+        self._last_step = (now, self.power)
+        elapsed = now - last_time
+        if last_power is None or elapsed > max_energy_gap(
+            self.coordinator.update_interval
+        ):
+            return
+        self._add_energy(last_power * elapsed.total_seconds() / 3600 / 1000)
+
+    def _add_energy(self, energy: float) -> None:
+        """Count energy as heating if a heater may have been on meanwhile."""
+        if energy <= 0:
+            return
+        if self._heating_seen or self.heating:
+            self.heating_energy += energy
+        else:
+            self.ventilation_energy += energy
+        self._heating_seen = self.heating
+        self._save()
 
     # --- Values ----------------------------------------------------------
 
@@ -164,4 +301,5 @@ class PowerMeter:
             "energy_entity": self.energy_entity,
             "power": self.power,
             "heating": self.heating,
+            **self._data(),
         }

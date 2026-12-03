@@ -117,6 +117,12 @@
       },
       "coefficient_of_performance": {
         "default": "mdi:scale-balance"
+      },
+      "ventilation_energy": {
+        "default": "mdi:lightning-bolt"
+      },
+      "heating_energy": {
+        "default": "mdi:radiator"
       }
     },
     "switch": {

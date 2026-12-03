@@ -180,7 +180,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: MaicoConfigEntry) -> boo
         power_entity = entry.options.get(CONF_POWER_SOURCE_ENTITY)
         energy_entity = entry.options.get(CONF_ENERGY_SOURCE_ENTITY)
         if power_entity or energy_entity:
-            meter = PowerMeter(hass, coordinator, power_entity, energy_entity)
+            meter = PowerMeter(
+                hass, entry.entry_id, coordinator, power_entity, energy_entity
+            )
             await meter.async_start()
 
         entry.runtime_data = MaicoRuntimeData(
@@ -296,6 +298,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: MaicoConfigEntry) -> bo
             await runtime.meter.async_stop()
         runtime.hub.close()
     return unload_ok
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: MaicoConfigEntry) -> None:
+    """Delete what the entry stored outside its data (the meter's totals)."""
+    await PowerMeter.async_remove_store(hass, entry.entry_id)
 
 
 @callback

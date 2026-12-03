@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
+from datetime import timedelta
 
 # Volumetric heat capacity of air in Wh/(m3*K). The airflow is reported in m3/h,
 # so P[W] = flow[m3/h] * 0.34 * dT[K].
@@ -35,6 +36,23 @@ INPUT_RANGES: dict[str, tuple[float, float]] = {
 # More heat recovery power than this is no measurement: 300 m3/h and 60 K give
 # about 6 kW. Such a reading is not added to the recovered energy.
 MAX_RECOVERY_POWER = 10000.0  # W
+
+
+# Longer gaps between two readings (e.g. missed polls) are not integrated,
+# since the power in between is unknown. A long scan interval widens the gap:
+# two polls are always one interval apart.
+MAX_ENERGY_GAP = timedelta(minutes=10)
+MAX_ENERGY_GAP_INTERVALS = 2
+
+# More than this between two readings of the unit's energy meter is no
+# consumption of a residential unit (e.g. a replaced or reset meter).
+MAX_UNIT_POWER = 10000.0  # W
+
+
+def max_energy_gap(update_interval: timedelta | None) -> timedelta:
+    """The longest time between two readings that is still integrated."""
+    interval = update_interval or timedelta(0)
+    return max(MAX_ENERGY_GAP, interval * MAX_ENERGY_GAP_INTERVALS)
 
 
 def valid_input(key: str, value: float) -> bool:

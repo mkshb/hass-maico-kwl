@@ -123,6 +123,9 @@
       },
       "heating_energy": {
         "default": "mdi:radiator"
+      },
+      "annual_performance_factor": {
+        "default": "mdi:chart-line"
       }
     },
     "switch": {

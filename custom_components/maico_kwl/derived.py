@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 # Volumetric heat capacity of air in Wh/(m3*K). The airflow is reported in m3/h,
 # so P[W] = flow[m3/h] * 0.34 * dT[K].
@@ -145,6 +145,57 @@ def recovery_counts(present: Collection[str], data: Mapping[str, object]) -> boo
         readings.append(value)
     extract, intake = readings
     return extract - intake >= MIN_EFFICIENCY_SPREAD
+
+
+class RecoveryIntegrator:
+    """Heat recovered by the exchanger between readings, in kWh.
+
+    Integrates the heat recovery power between two readings (trapezoidal
+    rule). Only recovered heat counts: negative power (the exchanger cooling
+    the supply air) adds nothing. Neither does heat from elsewhere: a reading
+    with an open bypass, a heater on or too little spread (see
+    recovery_counts) is a gap, as is a missing or impossible one.
+    """
+
+    def __init__(self) -> None:
+        self._last: tuple[datetime, float] | None = None  # time, power in W
+
+    def add(
+        self,
+        now: datetime,
+        numbers: list[float] | None,
+        counts: bool,
+        max_gap: timedelta,
+    ) -> float:
+        """Take a reading (HEAT_RECOVERY_SOURCES); return the energy since the last."""
+        if numbers is None or not counts:
+            self._last = None  # a gap: start over with the next reading
+            return 0.0
+        power = max(0.0, heat_recovery_power(*numbers))
+        if power > MAX_RECOVERY_POWER:
+            self._last = None  # no measurement: a gap, as for a missing one
+            return 0.0
+        energy = 0.0
+        if self._last is not None:
+            last_time, last_power = self._last
+            elapsed = now - last_time
+            if elapsed <= max_gap:
+                hours = elapsed.total_seconds() / 3600
+                energy = (last_power + power) / 2 * hours / 1000
+        self._last = (now, power)
+        return energy
+
+
+# Before this much ventilation energy (a meter's resolution) there is no
+# factor yet.
+MIN_FACTOR_ENERGY = 0.001  # kWh
+
+
+def performance_factor(recovered: float, ventilation: float) -> float | None:
+    """Recovered heat per kWh the fans drew."""
+    if ventilation < MIN_FACTOR_ENERGY:
+        return None
+    return round(recovered / ventilation, 1)
 
 
 # Registers that, while on, mean a heater on the unit draws power: the

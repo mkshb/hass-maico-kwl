@@ -5,7 +5,9 @@ measures this unit alone, heaters on the same circuit included. Together with
 the polled registers that gives the specific fan power (SPI) and the
 coefficient of performance (COP) of the heat recovery. The energy the unit
 draws is split into ventilation energy and heating energy (while a heater may
-be on); the totals are kept in a store of their own.
+be on), and the recovered heat over the ventilation energy of the running
+calendar year is the annual performance factor. The totals are kept in a
+store of their own.
 """
 
 from __future__ import annotations
@@ -37,10 +39,12 @@ from .coordinator import MaicoCoordinator
 from .derived import (
     HEAT_RECOVERY_SOURCES,
     MAX_UNIT_POWER,
+    RecoveryIntegrator,
     coefficient_of_performance,
     heat_recovery_power,
     heating_active,
     max_energy_gap,
+    performance_factor,
     recovery_counts,
     specific_fan_power,
     valid_input,
@@ -126,6 +130,11 @@ class PowerMeter:
         self._last_step: tuple[datetime, float | None] | None = None
         # Whether a heater may have been on since the last energy was added.
         self._heating_seen = False
+        # Totals of the running calendar year (local time), in kWh.
+        self.year = dt_util.now().year
+        self.year_recovered_energy = 0.0
+        self.year_ventilation_energy = 0.0
+        self._recovery = RecoveryIntegrator()
 
     @staticmethod
     def storage_key(entry_id: str) -> str:
@@ -151,6 +160,8 @@ class PowerMeter:
             energy = energy_in_kwh(self._hass.states.get(self.energy_entity))
             self._last_energy = None if energy is None else (now, energy)
         self._heating_seen = self.heating
+        # The first poll ran before: its reading starts the recovered heat.
+        self._add_recovered(now)
         sources = [e for e in (self.power_entity, self.energy_entity) if e]
         self._unsubscribe.append(
             async_track_state_change_event(self._hass, sources, self._handle_source)
@@ -171,11 +182,22 @@ class PowerMeter:
     def _restore(self, stored: dict[str, Any]) -> None:
         self.ventilation_energy = _stored_float(stored, "ventilation_energy")
         self.heating_energy = _stored_float(stored, "heating_energy")
+        year = stored.get("year")
+        if isinstance(year, int):
+            self.year = year
+            self.year_recovered_energy = _stored_float(stored, "year_recovered_energy")
+            self.year_ventilation_energy = _stored_float(
+                stored, "year_ventilation_energy"
+            )
+        self._roll_year()
 
     def _data(self) -> dict[str, Any]:
         return {
             "ventilation_energy": self.ventilation_energy,
             "heating_energy": self.heating_energy,
+            "year": self.year,
+            "year_recovered_energy": self.year_recovered_energy,
+            "year_ventilation_energy": self.year_ventilation_energy,
         }
 
     def _save(self) -> None:
@@ -210,9 +232,12 @@ class PowerMeter:
     def _handle_poll(self) -> None:
         if not self.coordinator.last_update_success:
             return
+        now = dt_util.utcnow()
         if self.heating:
             self._heating_seen = True
-        self._integrate_power(dt_util.utcnow())
+        self._roll_year()
+        self._add_recovered(now)
+        self._integrate_power(now)
         self._notify()
 
     # --- Energy split --------------------------------------------------------
@@ -254,8 +279,52 @@ class PowerMeter:
             self.heating_energy += energy
         else:
             self.ventilation_energy += energy
+            self._roll_year()
+            self.year_ventilation_energy += energy
         self._heating_seen = self.heating
         self._save()
+
+    # --- Annual performance factor -------------------------------------------
+
+    def _roll_year(self) -> None:
+        """Start the totals of a new calendar year."""
+        year = dt_util.now().year
+        if year != self.year:
+            self.year = year
+            self.year_recovered_energy = 0.0
+            self.year_ventilation_energy = 0.0
+            self._save()
+
+    def _add_recovered(self, now: datetime) -> None:
+        """Recovered heat since the last poll, counted as heat_recovery_energy."""
+        if not all(key in self.coordinator.present for key in HEAT_RECOVERY_SOURCES):
+            return
+        energy = self._recovery.add(
+            now,
+            self._numbers(HEAT_RECOVERY_SOURCES),
+            recovery_counts(self.coordinator.present, self.coordinator.data or {}),
+            max_energy_gap(self.coordinator.update_interval),
+        )
+        if energy > 0:
+            self.year_recovered_energy += energy
+            self._save()
+
+    @property
+    def annual_performance_factor(self) -> float | None:
+        """Recovered heat per kWh of ventilation energy, this calendar year."""
+        if self.year != dt_util.now().year:
+            return None  # a new year without a poll yet
+        return performance_factor(
+            self.year_recovered_energy, self.year_ventilation_energy
+        )
+
+    def year_totals(self) -> dict[str, Any]:
+        """The year and the two totals the factor is made of."""
+        return {
+            "year": self.year,
+            "recovered_energy": round(self.year_recovered_energy, 3),
+            "ventilation_energy": round(self.year_ventilation_energy, 3),
+        }
 
     # --- Values ----------------------------------------------------------
 

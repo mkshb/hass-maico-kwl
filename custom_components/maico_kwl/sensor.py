@@ -26,9 +26,8 @@ from .derived import (
     DERIVED_SENSORS,
     FILTER_DUE,
     HEAT_RECOVERY_SOURCES,
-    MAX_RECOVERY_POWER,
     DerivedDef,
-    heat_recovery_power,
+    RecoveryIntegrator,
     max_energy_gap,
     recovery_counts,
 )
@@ -104,6 +103,14 @@ METER_SENSORS: list[MeterSensorDef] = [
         device_class="energy",
         state_class="total_increasing",
         precision=2,
+    ),
+    MeterSensorDef(
+        "annual_performance_factor",
+        HEAT_RECOVERY_SOURCES,
+        lambda meter: meter.annual_performance_factor,
+        lambda meter: meter.year_totals(),
+        needs_power=False,
+        precision=1,
     ),
 ]
 
@@ -343,11 +350,8 @@ class MaicoNextFilterChangeSensor(MaicoDerivedEntity, SensorEntity):
 class MaicoHeatRecoveryEnergySensor(MaicoDerivedEntity, RestoreSensor):
     """Heat recovered by the exchanger over time, in kWh.
 
-    Integrates the heat recovery power between two polls (trapezoidal rule).
-    Only recovered heat counts: negative power (the exchanger cooling the
-    supply air) adds nothing, so the total only ever increases. Neither does
-    heat from elsewhere: a reading with an open bypass, a heater on or too
-    little spread (see recovery_counts) is a gap.
+    Integrates the heat recovery power between two polls, see
+    RecoveryIntegrator; the total only ever increases.
     """
 
     _attr_device_class = SensorDeviceClass.ENERGY
@@ -362,7 +366,7 @@ class MaicoHeatRecoveryEnergySensor(MaicoDerivedEntity, RestoreSensor):
             coordinator, entry, "heat_recovery_energy", HEAT_RECOVERY_SOURCES
         )
         self._energy = 0.0  # kWh
-        self._last: tuple[datetime, float] | None = None  # time, power in W
+        self._integrator = RecoveryIntegrator()
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
@@ -380,29 +384,14 @@ class MaicoHeatRecoveryEnergySensor(MaicoDerivedEntity, RestoreSensor):
         if not self.coordinator.last_update_success:
             # A failed poll keeps the previous data; it is no new reading. The
             # last real one stays, so a short outage is bridged between real
-            # readings, a long one is a gap (see _max_gap).
+            # readings, a long one is a gap (see max_energy_gap).
             return
-        numbers = self._numbers
-        if numbers is None:
-            self._last = None  # a gap: start over with the next reading
-            return
-        if not recovery_counts(self.coordinator.present, self.coordinator.data):
-            # The supply air is not (only) warmed by the exchanger: a gap, so
-            # neither the interval before nor the one after it counts.
-            self._last = None
-            return
-        now = dt_util.utcnow()
-        power = max(0.0, heat_recovery_power(*numbers))
-        if power > MAX_RECOVERY_POWER:
-            self._last = None  # no measurement: a gap, as for a missing one
-            return
-        if self._last is not None:
-            last_time, last_power = self._last
-            elapsed = now - last_time
-            if elapsed <= max_energy_gap(self.coordinator.update_interval):
-                hours = elapsed.total_seconds() / 3600
-                self._energy += (last_power + power) / 2 * hours / 1000
-        self._last = (now, power)
+        self._energy += self._integrator.add(
+            dt_util.utcnow(),
+            self._numbers,
+            recovery_counts(self.coordinator.present, self.coordinator.data),
+            max_energy_gap(self.coordinator.update_interval),
+        )
 
     @property
     def native_value(self) -> float:

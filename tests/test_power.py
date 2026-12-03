@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 
 from custom_components.maico_kwl import derived
 from custom_components.maico_kwl.const import (
@@ -59,6 +60,11 @@ def test_specific_fan_power() -> None:
 def test_coefficient_of_performance() -> None:
     assert derived.coefficient_of_performance(1000, 40) == 25.0
     assert derived.coefficient_of_performance(1000, 2) is None  # meter resolution
+
+
+def test_performance_factor() -> None:
+    assert derived.performance_factor(14.2, 0.74) == 19.2
+    assert derived.performance_factor(1.0, 0.0) is None
 
 
 @pytest.mark.parametrize(
@@ -310,3 +316,63 @@ async def test_energy_totals_are_stored(
     assert await hass.config_entries.async_remove(config_entry.entry_id)
     await hass.async_block_till_done()
     assert key not in hass_storage
+
+
+# --- Annual performance factor -------------------------------------------------
+
+
+async def test_annual_performance_factor(
+    hass: HomeAssistant, device: FakeDevice, config_entry, freezer
+) -> None:
+    """Recovered heat over ventilation energy, from the start of the year."""
+    year = dt_util.now().year
+    freezer.move_to(
+        dt_util.as_utc(datetime(year, 12, 31, 22, 0, tzinfo=dt_util.get_default_time_zone()))
+    )
+    hass.states.async_set(ENERGY, "10.0", KWH)
+    await _setup(hass, config_entry, BOTH)
+    factor = _state(hass, config_entry, "annual_performance_factor")
+    assert factor.state == STATE_UNKNOWN  # no ventilation energy yet
+
+    freezer.tick(timedelta(minutes=5))
+    await _refresh(hass, config_entry)  # 1173 W for 5 min recovered
+    await _reading(hass, freezer, ENERGY, "10.01", KWH)
+    factor = _state(hass, config_entry, "annual_performance_factor")
+    assert float(factor.state) == round(HEAT / 12 / 1000 / 0.01, 1)
+    assert factor.attributes["year"] == year
+    assert factor.attributes["ventilation_energy"] == pytest.approx(0.01)
+    assert factor.attributes["recovered_energy"] == pytest.approx(HEAT / 12 / 1000, abs=0.001)
+
+    # Heating energy does not count, neither does heat while the heater is on.
+    device.registers[803] = 1
+    await _refresh(hass, config_entry)
+    await _reading(hass, freezer, ENERGY, "10.5", KWH)
+    await _refresh(hass, config_entry)
+    assert _state(hass, config_entry, "annual_performance_factor").attributes[
+        "ventilation_energy"
+    ] == pytest.approx(0.01)
+
+    # New year, new totals; the energy sensors keep counting.
+    device.registers[803] = 0
+    freezer.tick(timedelta(hours=3))
+    await _refresh(hass, config_entry)
+    factor = _state(hass, config_entry, "annual_performance_factor")
+    assert factor.state == STATE_UNKNOWN
+    assert factor.attributes["year"] == year + 1
+    assert factor.attributes["recovered_energy"] == 0.0
+    assert _energy(hass, config_entry, "heating_energy") == pytest.approx(0.49)
+
+
+async def test_year_totals_are_stored(
+    hass: HomeAssistant, device: FakeDevice, config_entry, freezer, hass_storage
+) -> None:
+    hass.states.async_set(ENERGY, "10.0", KWH)
+    await _setup(hass, config_entry, BOTH)
+    freezer.tick(timedelta(minutes=5))
+    await _refresh(hass, config_entry)
+    await _reading(hass, freezer, ENERGY, "10.01", KWH)
+    before = _state(hass, config_entry, "annual_performance_factor").state
+
+    assert await hass.config_entries.async_reload(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert _state(hass, config_entry, "annual_performance_factor").state == before

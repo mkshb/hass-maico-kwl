@@ -572,6 +572,9 @@
       },
       "heating_energy": {
         "name": "Heating energy"
+      },
+      "annual_performance_factor": {
+        "name": "Annual performance factor"
       }
     },
     "switch": {

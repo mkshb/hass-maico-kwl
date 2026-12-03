@@ -572,6 +572,9 @@
       },
       "heating_energy": {
         "name": "Energie Heizung"
+      },
+      "annual_performance_factor": {
+        "name": "Jahresarbeitszahl"
       }
     },
     "switch": {

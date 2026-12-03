@@ -111,6 +111,12 @@
       },
       "notice_code": {
         "default": "mdi:information"
+      },
+      "specific_fan_power": {
+        "default": "mdi:fan-chevron-up"
+      },
+      "coefficient_of_performance": {
+        "default": "mdi:scale-balance"
       }
     },
     "switch": {

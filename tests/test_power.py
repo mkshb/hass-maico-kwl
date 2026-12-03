@@ -1,0 +1,210 @@
+"""Tests for the unit's own power meter (power.py) and the values it adds."""
+
+from __future__ import annotations
+
+import pytest
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
+
+from custom_components.maico_kwl import derived
+from custom_components.maico_kwl.const import (
+    CONF_ENERGY_SOURCE_ENTITY,
+    CONF_POWER_SOURCE_ENTITY,
+    DOMAIN,
+)
+
+from .conftest import FakeDevice
+from .helpers import entity_id, setup_entry
+
+POWER = "sensor.kwl_power"
+ENERGY = "sensor.kwl_energy"
+WATT = {"unit_of_measurement": "W", "device_class": "power"}
+KWH = {"unit_of_measurement": "kWh", "device_class": "energy"}
+
+# The simulated unit: 150 m3/h supply, 148 m3/h exhaust, intake -5.0 degC,
+# supply 18.0 degC: 150 * 0.34 * 23 = 1173 W recovered.
+HEAT = 1173
+MEAN_AIRFLOW = (150 + 148) / 2
+
+
+async def _setup(hass: HomeAssistant, entry, options: dict | None = None) -> None:
+    entry.add_to_hass(hass)
+    if options is None:
+        options = {CONF_POWER_SOURCE_ENTITY: POWER}
+    hass.config_entries.async_update_entry(entry, options=options)
+    await setup_entry(hass, entry)
+
+
+async def _refresh(hass: HomeAssistant, entry) -> None:
+    await entry.runtime_data.coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+
+def _state(hass: HomeAssistant, entry, key: str, platform: str = "sensor"):
+    return hass.states.get(entity_id(hass, entry, platform, key))
+
+
+# --- Computations ------------------------------------------------------------
+
+
+def test_specific_fan_power() -> None:
+    assert derived.specific_fan_power(40, 150, 130) == pytest.approx(40 / 140, abs=0.001)
+    assert derived.specific_fan_power(40, 10, 20) is None  # fans hardly move air
+
+
+def test_coefficient_of_performance() -> None:
+    assert derived.coefficient_of_performance(1000, 40) == 25.0
+    assert derived.coefficient_of_performance(1000, 2) is None  # meter resolution
+
+
+@pytest.mark.parametrize(
+    ("present", "data", "power", "heating"),
+    [
+        ({"ptc_heater_active"}, {"ptc_heater_active": 0}, 40.0, False),
+        ({"ptc_heater_active"}, {"ptc_heater_active": 1}, 40.0, True),
+        ({"ptc_heater_active"}, {}, 40.0, True),  # missing from the poll
+        (set(), {"ptc_heater_active": 1}, 40.0, False),  # accessory not in use
+        ({"reheating_relay_active"}, {"reheating_relay_active": 1}, 40.0, True),
+        (set(), {}, 450.0, True),  # no fan draws that much
+        (set(), {}, None, False),
+    ],
+)
+def test_heating_active(present, data, power, heating) -> None:
+    assert derived.heating_active(present, data, power) is heating
+
+
+# --- Entities ------------------------------------------------------------------
+
+
+async def test_no_meter_no_entities(
+    hass: HomeAssistant, device: FakeDevice, config_entry
+) -> None:
+    await setup_entry(hass, config_entry)
+    assert config_entry.runtime_data.meter is None
+    ent_reg = er.async_get(hass)
+    for key in ("specific_fan_power", "coefficient_of_performance"):
+        assert (
+            ent_reg.async_get_entity_id("sensor", DOMAIN, f"{config_entry.entry_id}_{key}")
+            is None
+        )
+
+
+async def test_spi_and_cop(hass: HomeAssistant, device: FakeDevice, config_entry) -> None:
+    hass.states.async_set(POWER, "38", WATT)
+    await _setup(hass, config_entry)
+
+    spi = _state(hass, config_entry, "specific_fan_power")
+    assert float(spi.state) == pytest.approx(38 / MEAN_AIRFLOW, abs=0.001)
+    assert spi.attributes["unit_of_measurement"] == "Wh/m³"
+    assert spi.attributes["power_entity"] == POWER
+    assert spi.attributes["heating"] is False
+    cop = _state(hass, config_entry, "coefficient_of_performance")
+    assert float(cop.state) == round(HEAT / 38, 1)
+
+    # A new power reading updates both at once, without a poll.
+    hass.states.async_set(POWER, "0.05", {**WATT, "unit_of_measurement": "kW"})
+    await hass.async_block_till_done()
+    spi = _state(hass, config_entry, "specific_fan_power")
+    assert float(spi.state) == pytest.approx(50 / MEAN_AIRFLOW, abs=0.001)
+    cop = _state(hass, config_entry, "coefficient_of_performance")
+    assert float(cop.state) == round(HEAT / 50, 1)
+
+
+async def test_paused_while_heating(
+    hass: HomeAssistant, device: FakeDevice, config_entry
+) -> None:
+    """The PTC heater draws power too: neither value would be the fans' own."""
+    hass.states.async_set(POWER, "1150", WATT)
+    device.registers[803] = 1
+    await _setup(hass, config_entry)
+
+    spi = _state(hass, config_entry, "specific_fan_power")
+    assert spi.state == STATE_UNKNOWN
+    assert spi.attributes["heating"] is True
+    assert _state(hass, config_entry, "coefficient_of_performance").state == STATE_UNKNOWN
+
+    # Heater off again, the meter falls back to the fans.
+    device.registers[803] = 0
+    hass.states.async_set(POWER, "40", WATT)
+    await _refresh(hass, config_entry)
+    assert float(_state(hass, config_entry, "specific_fan_power").state) > 0
+
+
+async def test_paused_above_fan_power(
+    hass: HomeAssistant, device: FakeDevice, config_entry
+) -> None:
+    """More than any fan draws: something else heats, even without a register."""
+    hass.states.async_set(POWER, "900", WATT)
+    await _setup(hass, config_entry)
+    spi = _state(hass, config_entry, "specific_fan_power")
+    assert spi.state == STATE_UNKNOWN
+    assert spi.attributes["heating"] is True
+
+
+async def test_cop_needs_recovery(
+    hass: HomeAssistant, device: FakeDevice, config_entry
+) -> None:
+    """With the bypass open the exchanger recovers nothing to rate."""
+    hass.states.async_set(POWER, "38", WATT)
+    device.registers[802] = 1
+    await _setup(hass, config_entry)
+    assert _state(hass, config_entry, "coefficient_of_performance").state == STATE_UNKNOWN
+    assert float(_state(hass, config_entry, "specific_fan_power").state) > 0
+
+
+async def test_unavailable_without_power(
+    hass: HomeAssistant, device: FakeDevice, config_entry
+) -> None:
+    await _setup(hass, config_entry)  # the meter entity does not exist yet
+    assert _state(hass, config_entry, "specific_fan_power").state == STATE_UNAVAILABLE
+
+    hass.states.async_set(POWER, "38", WATT)
+    await hass.async_block_till_done()
+    assert _state(hass, config_entry, "specific_fan_power").state != STATE_UNAVAILABLE
+
+    hass.states.async_set(POWER, STATE_UNAVAILABLE, WATT)
+    await hass.async_block_till_done()
+    assert _state(hass, config_entry, "specific_fan_power").state == STATE_UNAVAILABLE
+
+
+async def test_energy_only_has_no_power_values(
+    hass: HomeAssistant, device: FakeDevice, config_entry
+) -> None:
+    hass.states.async_set(ENERGY, "10", KWH)
+    await _setup(hass, config_entry, {CONF_ENERGY_SOURCE_ENTITY: ENERGY})
+    assert config_entry.runtime_data.meter is not None
+    ent_reg = er.async_get(hass)
+    assert (
+        ent_reg.async_get_entity_id(
+            "sensor", DOMAIN, f"{config_entry.entry_id}_specific_fan_power"
+        )
+        is None
+    )
+
+
+async def test_unload_stops_following_the_meter(
+    hass: HomeAssistant, device: FakeDevice, config_entry
+) -> None:
+    hass.states.async_set(POWER, "38", WATT)
+    await _setup(hass, config_entry)
+    meter = config_entry.runtime_data.meter
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+    hass.states.async_set(POWER, "45", WATT)
+    await hass.async_block_till_done()
+    assert meter.power == 38
+
+
+async def test_diagnostics_show_the_meter(
+    hass: HomeAssistant, device: FakeDevice, config_entry
+) -> None:
+    from custom_components.maico_kwl.diagnostics import (
+        async_get_config_entry_diagnostics,
+    )
+
+    hass.states.async_set(POWER, "38", WATT)
+    await _setup(hass, config_entry)
+    diag = await async_get_config_entry_diagnostics(hass, config_entry)
+    assert diag["meter"]["power_entity"] == POWER
+    assert diag["meter"]["power"] == 38
+    assert diag["meter"]["heating"] is False

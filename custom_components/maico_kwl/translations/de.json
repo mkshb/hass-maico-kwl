@@ -560,6 +560,12 @@
       },
       "clock_deviation": {
         "name": "Uhr Abweichung"
+      },
+      "specific_fan_power": {
+        "name": "Spezifische Ventilatorleistung"
+      },
+      "coefficient_of_performance": {
+        "name": "Leistungszahl"
       }
     },
     "switch": {

@@ -6,6 +6,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from typing import TYPE_CHECKING
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
@@ -23,6 +24,9 @@ from .register_defs import (
     RegisterValue,
     identity_problem,
 )
+
+if TYPE_CHECKING:
+    from .power import PowerMeter
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -202,6 +206,8 @@ class MaicoRuntimeData:
     hub: MaicoModbusHub
     coordinator: MaicoCoordinator
     feeder: BusFeeder
+    # The unit's own power meter, None while no meter source is set.
+    meter: PowerMeter | None = None
     # Unique ids of the entities the platforms created in this setup.
     unique_ids: set[str] = field(default_factory=set)
     # Platforms whose setup ran through; only their entities are cleaned up.

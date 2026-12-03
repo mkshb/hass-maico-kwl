@@ -129,6 +129,60 @@ def recovery_counts(present: Collection[str], data: Mapping[str, object]) -> boo
     return extract - intake >= MIN_EFFICIENCY_SPREAD
 
 
+# Registers that, while on, mean a heater on the unit draws power: the
+# measured power is then no longer the fans' alone.
+HEATING_GATES = ("ptc_heater_active", "reheating_relay_active")
+
+# More power than the fans of a residential unit draw: a heater must be on,
+# even if no register says so (e.g. a PTC heater the unit does not report, or
+# another load on the same circuit).
+MAX_FAN_POWER = 300.0  # W
+
+# Below this mean airflow the fans hardly move air, and the specific fan power
+# would grow without bound.
+MIN_SPI_AIRFLOW = 20.0  # m3/h
+
+# Below this power draw a COP is mostly the meter's resolution.
+MIN_COP_POWER = 5.0  # W
+
+
+def heating_active(
+    present: Collection[str], data: Mapping[str, object], power: float | None
+) -> bool:
+    """Whether a heater may be drawing power besides the fans.
+
+    A gate register the unit does not have (or whose accessory is not in use)
+    is ignored; one that is present but missing from the poll is treated as
+    on, as in recovery_counts. Without a register, a power draw no fan can
+    reach counts as heating.
+    """
+    for key in HEATING_GATES:
+        if key in present and data.get(key) != 0:
+            return True
+    return power is not None and power > MAX_FAN_POWER
+
+
+def specific_fan_power(
+    power: float, airflow_supply: float, airflow_exhaust: float
+) -> float | None:
+    """Electrical energy per cubic metre of air moved, in Wh/m3.
+
+    The meter measures both fans, so the airflow is the mean of supply and
+    exhaust air.
+    """
+    airflow = (airflow_supply + airflow_exhaust) / 2
+    if airflow < MIN_SPI_AIRFLOW:
+        return None
+    return round(power / airflow, 3)
+
+
+def coefficient_of_performance(heat_power: float, power: float) -> float | None:
+    """Recovered heat per watt of electrical power."""
+    if power < MIN_COP_POWER:
+        return None
+    return round(heat_power / power, 1)
+
+
 @dataclass(frozen=True)
 class DerivedDef:
     """A sensor computed from one or more registers."""

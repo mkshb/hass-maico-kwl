@@ -560,6 +560,12 @@
       },
       "clock_deviation": {
         "name": "Clock deviation"
+      },
+      "specific_fan_power": {
+        "name": "Specific fan power"
+      },
+      "coefficient_of_performance": {
+        "name": "Coefficient of performance"
       }
     },
     "switch": {

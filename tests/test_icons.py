@@ -10,6 +10,7 @@ from homeassistant.helpers.icon import async_get_icons
 
 from custom_components.maico_kwl.derived import DERIVED_SENSORS
 from custom_components.maico_kwl.register_defs import BIT_SENSORS, REGISTERS
+from custom_components.maico_kwl.sensor import METER_SENSORS
 
 from .helpers import setup_entry
 
@@ -22,7 +23,7 @@ EXTRA = {("button", "rediscover")} | {
 } | {("sensor", derived.key) for derived in DERIVED_SENSORS} | {
     ("sensor", "filter_next_change"),
     ("sensor", "heat_recovery_energy"),
-}
+} | {("sensor", description.key) for description in METER_SENSORS}
 
 ICON_ENTRIES = [
     (platform, key, entry)

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from typing import Any
 
 from homeassistant.components.sensor import (
     RestoreSensor,
@@ -33,6 +36,7 @@ from .entity import (
     MaicoEntity,
     async_add_maico_entities,
 )
+from .power import SPI_SOURCES, PowerMeter
 from .register_defs import SENSOR, REGISTERS_BY_KEY, RegisterDef
 
 # Read-only: data comes from the coordinator, no per-entity limit needed.
@@ -48,6 +52,45 @@ CLOCK_TOLERANCE = 2  # seconds
 # two polls are always one interval apart.
 MAX_ENERGY_GAP = timedelta(minutes=10)
 MAX_ENERGY_GAP_INTERVALS = 2
+
+
+@dataclass(frozen=True)
+class MeterSensorDef:
+    """A value of the unit's own power meter (see power.py)."""
+
+    key: str
+    # Registers the value needs; the entity exists only when all are present.
+    sources: tuple[str, ...]
+    value: Callable[[PowerMeter], float | None]
+    attributes: Callable[[PowerMeter], dict[str, Any]] | None = None
+    # Needs the power sensor of the meter (not only its energy sensor).
+    needs_power: bool = True
+    unit: str | None = None
+    device_class: str | None = None
+    state_class: str | None = "measurement"
+    precision: int | None = None
+    entity_category: str | None = None
+
+
+METER_SENSORS: list[MeterSensorDef] = [
+    MeterSensorDef(
+        "specific_fan_power",
+        SPI_SOURCES,
+        lambda meter: meter.specific_fan_power,
+        # The card shows the meter's power next to it.
+        lambda meter: {"power_entity": meter.power_entity, "heating": meter.heating},
+        unit="Wh/m³",
+        precision=2,
+        entity_category="diagnostic",
+    ),
+    MeterSensorDef(
+        "coefficient_of_performance",
+        HEAT_RECOVERY_SOURCES,
+        lambda meter: meter.coefficient_of_performance,
+        lambda meter: {"heating": meter.heating},
+        precision=1,
+    ),
+]
 
 
 async def async_setup_entry(
@@ -80,6 +123,13 @@ async def async_setup_entry(
     )
     if all(key in coordinator.present for key in HEAT_RECOVERY_SOURCES):
         entities.append(MaicoHeatRecoveryEnergySensor(coordinator, entry))
+    if (meter := entry.runtime_data.meter) is not None:
+        entities.extend(
+            MaicoMeterSensor(coordinator, entry, meter, description)
+            for description in METER_SENSORS
+            if (meter.power_entity or not description.needs_power)
+            and all(key in coordinator.present for key in description.sources)
+        )
     filters = tuple(
         source for _key, source in FILTER_DUE if source in coordinator.present
     )
@@ -209,6 +259,49 @@ class MaicoDerivedSensor(MaicoDerivedEntity, SensorEntity):
     def native_value(self) -> float | None:
         numbers = self._numbers
         return None if numbers is None else self._derived.compute(*numbers)
+
+
+class MaicoMeterSensor(MaicoDerivedEntity, SensorEntity):
+    """A value of the unit's own power meter, combined with the registers."""
+
+    def __init__(
+        self,
+        coordinator: MaicoCoordinator,
+        entry: MaicoConfigEntry,
+        meter: PowerMeter,
+        description: MeterSensorDef,
+    ) -> None:
+        super().__init__(coordinator, entry, description.key, description.sources)
+        self._meter = meter
+        self._description = description
+        self._attr_native_unit_of_measurement = description.unit
+        if description.device_class:
+            self._attr_device_class = SensorDeviceClass(description.device_class)
+        if description.state_class:
+            self._attr_state_class = SensorStateClass(description.state_class)
+        self._attr_suggested_display_precision = description.precision
+        if description.entity_category:
+            self._attr_entity_category = EntityCategory(description.entity_category)
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(self._meter.async_add_listener(self.async_write_ha_state))
+
+    @property
+    def available(self) -> bool:
+        """Unavailable while a source register or the meter's power is missing."""
+        if not super().available:
+            return False
+        return not self._description.needs_power or self._meter.power is not None
+
+    @property
+    def native_value(self) -> float | None:
+        return self._description.value(self._meter)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        attributes = self._description.attributes
+        return None if attributes is None else attributes(self._meter)
 
 
 class MaicoNextFilterChangeSensor(MaicoDerivedEntity, SensorEntity):

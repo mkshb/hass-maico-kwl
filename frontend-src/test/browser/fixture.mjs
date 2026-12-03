@@ -116,7 +116,7 @@ export function meterStates() {
     },
     filter_resistance: {
       state: "6.4", unit: "%", precision: 0,
-      attributes: { since: "2025-10-02T08:15:00+00:00", level: "nominal" },
+      attributes: { since: "2025-10-02T08:15:00+00:00", airflow_band: "150-175" },
     },
   };
 }

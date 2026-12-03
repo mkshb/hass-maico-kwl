@@ -6,8 +6,8 @@ the polled registers that gives the specific fan power (SPI) and the
 coefficient of performance (COP) of the heat recovery. The energy the unit
 draws is split into ventilation energy and heating energy (while a heater may
 be on), and the recovered heat over the ventilation energy of the running
-calendar year is the annual performance factor. The rise of the specific fan
-power since the last filter change is the filter resistance. The totals are
+calendar year is the annual performance factor. The rise of the fans' power,
+scaled to one airflow, since the last filter change is the filter resistance. The totals are
 kept in a store of their own. A PTC heater that is on while the meter sees
 no more than the fans draw is reported as a problem.
 """
@@ -38,18 +38,20 @@ from homeassistant.util.unit_conversion import EnergyConverter, PowerConverter
 
 from .const import DOMAIN
 from .coordinator import MaicoCoordinator
-from .register_defs import REGISTERS_BY_KEY
 from .derived import (
     FILTER_DUE,
     HEATER_CHECK_DELAY,
     MAX_FAN_POWER,
+    MIN_SPI_AIRFLOW,
     FILTER_RESET_DAYS,
     FILTER_SETTLE_TIME,
     HEAT_RECOVERY_SOURCES,
     MAX_UNIT_POWER,
     FilterResistance,
     RecoveryIntegrator,
+    airflow_band,
     coefficient_of_performance,
+    fan_power_at_100,
     heat_recovery_power,
     heating_active,
     max_energy_gap,
@@ -145,10 +147,10 @@ class PowerMeter:
         self.year_ventilation_energy = 0.0
         self._recovery = RecoveryIntegrator()
         # Filter resistance, the last remaining days per filter (to see a
-        # filter change) and the running level with the time it started.
+        # filter change) and the airflow band with the time it was entered.
         self._filter = FilterResistance()
         self._filter_remaining: dict[str, float] = {}
-        self._level: tuple[str, datetime] | None = None
+        self._band: tuple[str, datetime] | None = None
         # Since when the PTC heater is on, None while off.
         self._heater_since: datetime | None = None
 
@@ -177,7 +179,7 @@ class PowerMeter:
             self._last_energy = None if energy is None else (now, energy)
         self._heating_seen = self.heating
         # The first poll ran before: its reading starts the recovered heat,
-        # the filter and level tracking.
+        # the filter and airflow tracking.
         self._add_recovered(now)
         self._track_filter(now)
         self._track_heater(now)
@@ -399,7 +401,7 @@ class PowerMeter:
     # --- Filter resistance -----------------------------------------------------
 
     def _track_filter(self, now: datetime) -> None:
-        """See filter changes and sample the SPI once a level has settled."""
+        """See filter changes and sample the power once the airflow has settled."""
         data = self.coordinator.data or {}
         changed = False
         for _key, source in FILTER_DUE:
@@ -419,28 +421,19 @@ class PowerMeter:
             changed = True
         if changed:
             self._save()
-        level = self._running_level()
-        if level is None or self.power is None or self.heating:
-            self._level = None
+        airflow = self._numbers(SPI_SOURCES)
+        mean = None if airflow is None else sum(airflow) / 2
+        if mean is None or mean < MIN_SPI_AIRFLOW or self.power is None or self.heating:
+            self._band = None
             return
-        if self._level is None or self._level[0] != level:
-            self._level = (level, now)
+        band = airflow_band(mean)
+        if self._band is None or self._band[0] != band:
+            self._band = (band, now)
             return
-        if now - self._level[1] < FILTER_SETTLE_TIME:
+        if now - self._band[1] < FILTER_SETTLE_TIME:
             return
-        if (spi := self.specific_fan_power) is not None:
-            self._filter.add(level, spi)
-            self._save()
-
-    def _running_level(self) -> str | None:
-        """The ventilation level the unit runs, None while off or unknown."""
-        if "current_vent_level" not in self.coordinator.present:
-            return None
-        raw = (self.coordinator.data or {}).get("current_vent_level")
-        if not isinstance(raw, (int, float)):
-            return None
-        level = REGISTERS_BY_KEY["current_vent_level"].label_for(int(raw))
-        return None if level in (None, "off") else level
+        self._filter.add(band, fan_power_at_100(self.power, mean))
+        self._save()
 
     @property
     def filter_resistance(self) -> float | None:
@@ -448,10 +441,10 @@ class PowerMeter:
         return self._filter.value
 
     def filter_details(self) -> dict[str, Any]:
-        """When the references were learned, the level and the references."""
+        """When the references were learned, the airflow band and the references."""
         return {
             "since": self._filter.since,
-            "level": self._filter.level,
+            "airflow_band": self._filter.band,
             "baselines": self._filter.baselines(),
         }
 

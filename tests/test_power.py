@@ -381,24 +381,31 @@ async def test_year_totals_are_stored(
 # --- Filter resistance ---------------------------------------------------------
 
 
+def test_fan_power_scaled_to_one_airflow() -> None:
+    """Fan laws: twice the air takes eight times the power, same resistance."""
+    assert derived.fan_power_at_100(40, 200) == derived.fan_power_at_100(5, 100)
+    assert derived.airflow_band(149) == "125-150"
+    assert derived.airflow_band(150) == "150-175"
+
+
 def test_filter_resistance_compares_with_the_reference() -> None:
     tracker = derived.FilterResistance()
     tracker.reset("2026-12-03T10:00:00+00:00")
     for _ in range(derived.FILTER_BASELINE_SAMPLES):
-        tracker.add("nominal", 0.25)
+        tracker.add("125-150", 12.0)
     assert tracker.value == 0.0
-    assert tracker.baselines() == {"nominal": 0.25}
+    assert tracker.baselines() == {"125-150": 12.0}
     for _ in range(derived.FILTER_RECENT_SAMPLES):
-        tracker.add("nominal", 0.275)
+        tracker.add("125-150", 13.2)
     assert tracker.value == 10.0
-    assert tracker.level == "nominal"
+    assert tracker.band == "125-150"
 
-    tracker.add("reduced", 0.2)  # no reference for this level yet
-    assert tracker.level == "nominal"
+    tracker.add("100-125", 11.0)  # no reference for this band yet
+    assert tracker.band == "125-150"
 
     restored = derived.FilterResistance(tracker.as_dict())
     assert restored.value == 10.0
-    assert restored.baselines() == {"nominal": 0.25}
+    assert restored.baselines() == {"125-150": 12.0}
     restored.reset("2027-01-01T00:00:00+00:00")
     assert restored.value is None
     assert restored.baselines() == {}
@@ -420,14 +427,24 @@ async def test_filter_resistance(
     assert sensor.attributes["unit_of_measurement"] == "%"
     assert sensor.attributes["since"] is not None
 
-    # The level settles for 5 minutes, then 30 samples make the reference.
+    # The airflow settles for 5 minutes, then 30 samples make the reference.
     await _polls(hass, config_entry, freezer, 10 + derived.FILTER_BASELINE_SAMPLES)
     sensor = _state(hass, config_entry, "filter_resistance")
     assert float(sensor.state) == 0.0
-    assert sensor.attributes["level"] == "nominal"
+    assert sensor.attributes["airflow_band"] == "125-150"
     assert sensor.attributes["baselines"] == {
-        "nominal": pytest.approx(40 / MEAN_AIRFLOW, abs=0.001)
+        "125-150": pytest.approx(40 / (MEAN_AIRFLOW / 100) ** 3, abs=0.01)
     }
+
+    # Within the band the airflow may vary: the power is scaled to it.
+    device.registers[653] = 140
+    device.registers[654] = 138
+    hass.states.async_set(POWER, str(40 * (139 / MEAN_AIRFLOW) ** 3), WATT)
+    await _polls(hass, config_entry, freezer, derived.FILTER_RECENT_SAMPLES)
+    assert float(_state(hass, config_entry, "filter_resistance").state) == 0.0
+    device.registers[653] = 150
+    device.registers[654] = 148
+    hass.states.async_set(POWER, "40", WATT)
 
     hass.states.async_set(POWER, "44", WATT)  # the filter clogs: 10 % more
     await _polls(hass, config_entry, freezer, derived.FILTER_RECENT_SAMPLES)
@@ -448,13 +465,13 @@ async def test_filter_resistance(
     assert sensor.attributes["baselines"] == {}
 
 
-async def test_filter_resistance_waits_for_a_settled_level(
+async def test_filter_resistance_waits_for_a_settled_airflow(
     hass: HomeAssistant, device: FakeDevice, config_entry, freezer
 ) -> None:
     hass.states.async_set(POWER, "40", WATT)
     await _setup(hass, config_entry)
-    for level in (2, 3) * 10:  # the level changes every 2.5 minutes
-        device.registers[650] = level
+    for airflow in (110, 160) * 10:  # another band every 2.5 minutes
+        device.registers[653] = device.registers[654] = airflow
         await _polls(hass, config_entry, freezer, 5)
     meter = config_entry.runtime_data.meter
     assert meter.filter_details()["baselines"] == {}

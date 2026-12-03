@@ -116,7 +116,7 @@ METER_SENSORS: list[MeterSensorDef] = [
     ),
     MeterSensorDef(
         "filter_resistance",
-        ("current_vent_level", *SPI_SOURCES),
+        SPI_SOURCES,
         lambda meter: meter.filter_resistance,
         lambda meter: meter.filter_details(),
         unit="%",

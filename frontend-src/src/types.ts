@@ -40,6 +40,10 @@ export interface MaicoKwlCardConfig {
   device_id?: string;
   /** Controls left out, e.g. all but boost on a wall display. */
   hide_controls?: ("mode" | "boost" | "season" | "level")[];
+  /** Levels left out of the level bar. */
+  hide_levels?: ("off" | "humidity_protection" | "reduced" | "nominal" | "intensive")[];
+  /** Operating modes left out of the mode select. */
+  hide_modes?: ("off" | "manual" | "auto_time" | "auto_sensor" | "eco_supply_air" | "eco_exhaust_air")[];
   /** Taps on values open no entity dialogs. */
   disable_more_info?: boolean;
 }

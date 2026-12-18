@@ -9,16 +9,14 @@ import {
 } from "@mdi/js";
 import { css, html, nothing, svg, type TemplateResult } from "lit";
 
-import type { HideableControl } from "./config";
+import { LEVELS, type HideableControl, type Hidden, type Level } from "./config";
 import type { KwlDevice } from "./device";
 import { KEY, type EntityKey } from "./keys";
 import { localize, type StringKey } from "./localize";
 import type { HassEntityState, HomeAssistant } from "./types";
 
-const LEVELS = ["off", "humidity_protection", "reduced", "nominal", "intensive"] as const;
-
 // On a narrow card the level bar shows these instead of words.
-const LEVEL_ICONS: Record<(typeof LEVELS)[number], string> = {
+const LEVEL_ICONS: Record<Level, string> = {
   off: mdiFanOff,
   humidity_protection: mdiWaterPercent,
   reduced: mdiFanSpeed1,
@@ -55,8 +53,8 @@ export interface ControlsContext {
   device: KwlDevice;
   /** The card is too narrow for words in the level bar. */
   narrow: boolean;
-  /** Controls the card config leaves out. */
-  hidden: ReadonlySet<HideableControl>;
+  /** Controls, levels and modes the card config leaves out. */
+  hidden: Hidden;
   /** Opens an entity's dialog; without it season and filters take no taps. */
   moreInfo?: (key: EntityKey) => void;
   /** The value to show: a pending change, else the reported one. */
@@ -78,7 +76,9 @@ function renderLevels(ctx: ControlsContext): TemplateResult | typeof nothing {
   const { hass, device } = ctx;
   const t = (key: StringKey, values?: Record<string, string>) => localize(hass, key, values);
   const levelState = device.stateObj(KEY.ventilationLevel);
-  if (!levelState || ctx.hidden.has("level")) return nothing;
+  // Hidden levels are left out; the running one is then named in the hint.
+  const levels = LEVELS.filter((level) => !ctx.hidden.levels.has(level));
+  if (!levelState || ctx.hidden.controls.has("level") || !levels.length) return nothing;
   const modeState = device.stateObj(KEY.operatingMode);
 
   const mode = ctx.shown("mode");
@@ -101,7 +101,7 @@ function renderLevels(ctx: ControlsContext): TemplateResult | typeof nothing {
     <div class="control levels">
       <div class="control-label" id="kwl-level-label">${t("ventilation_level")}</div>
       <div class=${lock ? "segments locked" : "segments"} role="group" aria-labelledby="kwl-level-label">
-        ${LEVELS.map((level) => {
+        ${levels.map((level) => {
           const active = level === current;
           const disabled = lock !== undefined || (level === "off" && offLocked);
           return html`<button
@@ -131,12 +131,16 @@ function renderLevelHint(
   current: string | undefined,
   lock: string | undefined,
 ): TemplateResult | typeof nothing {
-  const t = (key: StringKey) => localize(ctx.hass, key);
-  // With icons only, name the running level in words below the bar.
+  const t = (key: StringKey, values?: Record<string, string>) => localize(ctx.hass, key, values);
+  const level = current && (LEVELS as readonly string[]).includes(current) ? (current as Level) : undefined;
+  // A hidden running level has no segment, and with icons only the segment
+  // has no words: name it below the bar.
   const parts = [
-    ctx.narrow && current && (LEVELS as readonly string[]).includes(current)
-      ? t(`level_${current as (typeof LEVELS)[number]}`)
-      : undefined,
+    level && ctx.hidden.levels.has(level)
+      ? t("level_running", { level: t(`level_${level}`) })
+      : level && ctx.narrow
+        ? t(`level_${level}`)
+        : undefined,
     lock,
   ].filter(Boolean);
   return parts.length ? html`<div class="hint">${parts.join(" · ")}</div>` : nothing;
@@ -145,14 +149,19 @@ function renderLevelHint(
 function renderModeAndBoost(ctx: ControlsContext): TemplateResult | typeof nothing {
   const { hass, device } = ctx;
   const t = (key: StringKey) => localize(hass, key);
-  const shows = (control: HideableControl) => !ctx.hidden.has(control);
+  const shows = (control: HideableControl) => !ctx.hidden.controls.has(control);
   const modeState = shows("mode") ? device.stateObj(KEY.operatingMode) : undefined;
   const boostEntity = shows("boost") && device.has(KEY.boost) ? device.entityId(KEY.boost) : undefined;
   const seasonState = shows("season") ? device.stateObj(KEY.season) : undefined;
   if (!modeState && !boostEntity && !seasonState) return nothing;
 
-  const options = (modeState?.attributes.options as string[] | undefined) ?? [];
   const mode = ctx.shown("mode");
+  // Hidden modes are left out, unless the unit runs one: then it is shown
+  // but cannot be picked, so the select never shows a wrong mode.
+  const hiddenModes = ctx.hidden.modes as ReadonlySet<string>;
+  const options = ((modeState?.attributes.options as string[] | undefined) ?? []).filter(
+    (option) => !hiddenModes.has(option) || option === mode,
+  );
   const boostOn = ctx.shown("boost") === "on";
   const boostClass = ["button", boostOn ? "active" : "", ctx.pending("boost") ? "pending" : ""].join(" ");
   // On a narrow card the buttons keep only their icons.
@@ -173,7 +182,7 @@ function renderModeAndBoost(ctx: ControlsContext): TemplateResult | typeof nothi
                   selectOption(ctx, "mode", KEY.operatingMode, (ev.target as HTMLSelectElement).value)}
               >
                 ${options.map(
-                  (option) => html`<option value=${option} ?selected=${option === mode}>
+                  (option) => html`<option value=${option} ?selected=${option === mode} ?disabled=${hiddenModes.has(option)}>
                     ${hass.formatEntityState(modeState, option)}
                   </option>`,
                 )}

@@ -116,6 +116,8 @@ test("the editor is HA's own form with a unit picker and the options", async () 
       labels: form.schema.map((field) => form.computeLabel(field)),
       refusesNumber: refused({ type: "custom:maico-kwl-card", device_id: 7 }),
       refusesControl: refused({ type: "custom:maico-kwl-card", hide_controls: ["filters"] }),
+      refusesLevel: refused({ type: "custom:maico-kwl-card", hide_levels: ["boost"] }),
+      refusesMode: refused({ type: "custom:maico-kwl-card", hide_modes: ["holiday"] }),
       refusesDialogs: refused({ type: "custom:maico-kwl-card", disable_more_info: "yes" }),
       refusesUnit: refused({ type: "custom:maico-kwl-card", device_id: "unit" }),
     };
@@ -138,11 +140,52 @@ test("the editor is HA's own form with a unit picker and the options", async () 
         },
       },
     },
+    {
+      name: "hide_levels",
+      selector: {
+        select: {
+          multiple: true,
+          mode: "list",
+          options: [
+            { value: "off", label: "Off" },
+            { value: "humidity_protection", label: "Humidity" },
+            { value: "reduced", label: "Reduced" },
+            { value: "nominal", label: "Nominal" },
+            { value: "intensive", label: "Intensive" },
+          ],
+        },
+      },
+    },
+    {
+      name: "hide_modes",
+      selector: {
+        select: {
+          multiple: true,
+          mode: "list",
+          options: [
+            { value: "off", label: "Off" },
+            { value: "manual", label: "Manual" },
+            { value: "auto_time", label: "Auto time" },
+            { value: "auto_sensor", label: "Auto sensor" },
+            { value: "eco_supply_air", label: "Eco supply air" },
+            { value: "eco_exhaust_air", label: "Eco exhaust air" },
+          ],
+        },
+      },
+    },
     { name: "disable_more_info", selector: { boolean: {} } },
   ]);
-  assert.deepEqual(form.labels, ["Unit", "Hide controls", "Don't open entity dialogs"]);
+  assert.deepEqual(form.labels, [
+    "Unit",
+    "Hide controls",
+    "Hide ventilation levels",
+    "Hide operating modes",
+    "Don't open entity dialogs",
+  ]);
   assert.equal(form.refusesNumber, true);
   assert.equal(form.refusesControl, true);
+  assert.equal(form.refusesLevel, true);
+  assert.equal(form.refusesMode, true);
   assert.equal(form.refusesDialogs, true);
   assert.equal(form.refusesUnit, false);
   await view.close();

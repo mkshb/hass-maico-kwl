@@ -152,3 +152,39 @@ test("without mode, boost and season the row is left out", async () => {
   assert.equal(await view.card.locator(".segment").count(), 5);
   await view.close();
 });
+
+test("hidden levels are left out, a hidden running level is named", async () => {
+  const config = { hide_levels: ["off", "humidity_protection"] };
+  const labels = (card) => card.locator(".segment").evaluateAll((b) => b.map((x) => x.getAttribute("aria-label")));
+  const hint = (card) => card.locator(".levels .hint").textContent().then((text) => text.trim());
+  const view = await openCard({ states: MANUAL, config });
+  assert.deepEqual(await labels(view.card), ["Reduced", "Nominal", "Intensive"]);
+  assert.equal(await view.card.locator(".levels .hint").count(), 0);
+  await view.update({ current_vent_level: { state: "humidity_protection" } });
+  assert.equal(await view.card.locator(".segment.active").count(), 0);
+  assert.equal(await hint(view.card), "Running: Humidity");
+  await view.close();
+
+  const all = await openCard({ states: MANUAL, config: { hide_levels: ["off", "humidity_protection", "reduced", "nominal", "intensive"] } });
+  assert.equal(await all.card.locator(".levels").count(), 0, "no bar without levels");
+  await all.close();
+});
+
+test("hidden modes are left out, a hidden running mode shows but cannot be picked", async () => {
+  const options = (card) =>
+    card.locator("select option").evaluateAll((o) => o.map((x) => `${x.value}${x.disabled ? " (disabled)" : ""}`));
+  let view = await openCard({ config: { hide_modes: ["off", "manual"] } });
+  assert.deepEqual(await options(view.card), ["auto_time", "auto_sensor", "eco_supply_air", "eco_exhaust_air"]);
+  await view.close();
+
+  view = await openCard({ states: MANUAL, config: { hide_modes: ["off", "manual"] } });
+  assert.deepEqual(await options(view.card), [
+    "manual (disabled)", "auto_time", "auto_sensor", "eco_supply_air", "eco_exhaust_air",
+  ]);
+  assert.equal(await view.card.locator("select").inputValue(), "manual");
+  await view.card.locator("select").selectOption("auto_sensor");
+  assert.deepEqual(await view.serviceCalls(), [
+    { domain: "select", service: "select_option", data: { entity_id: "sensor.maico_operating_mode", option: "auto_sensor" } },
+  ]);
+  await view.close();
+});

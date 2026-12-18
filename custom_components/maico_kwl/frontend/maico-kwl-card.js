@@ -1,1 +1,1 @@
-customElements.whenDefined("home-assistant").then(()=>import("./card-ziPSR4xb.js"));
+customElements.whenDefined("home-assistant").then(()=>import("./card-Bd2EKgjP.js"));

@@ -1,7 +1,7 @@
 import { LitElement, css, html, nothing, type PropertyValues } from "lit";
 import { property, state } from "lit/decorators.js";
 
-import { checkedConfig, configForm, hiddenControls } from "./config";
+import { checkedConfig, configForm, hidden } from "./config";
 import { DOMAIN, KwlDevice, maicoDeviceIds } from "./device";
 import { REPORTED, controlStyles, renderControls, type Control, type ControlsContext } from "./controls";
 import { ENERGY_KEYS, energyStyles, renderEnergy, type EnergyToday } from "./energy";
@@ -252,7 +252,7 @@ export class MaicoKwlCard extends LitElement {
       hass: this.hass!,
       device,
       narrow: this._width > 0 && this._width < NARROW_PX,
-      hidden: hiddenControls(this._config),
+      hidden: hidden(this._config),
       moreInfo: this._moreInfoFor(device),
       shown: (control) => this._pending.get(control)?.value ?? REPORTED[control](device),
       pending: (control) => this._pending.has(control),

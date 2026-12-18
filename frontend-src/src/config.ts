@@ -8,6 +8,14 @@ import type { MaicoKwlCardConfig } from "./types";
 export const HIDEABLE_CONTROLS = ["mode", "boost", "season", "level"] as const;
 export type HideableControl = (typeof HIDEABLE_CONTROLS)[number];
 
+/** The ventilation levels, from off to the highest. */
+export const LEVELS = ["off", "humidity_protection", "reduced", "nominal", "intensive"] as const;
+export type Level = (typeof LEVELS)[number];
+
+/** The unit's operating modes. */
+export const MODES = ["off", "manual", "auto_time", "auto_sensor", "eco_supply_air", "eco_exhaust_air"] as const;
+export type Mode = (typeof MODES)[number];
+
 const CONTROL_LABELS: Record<HideableControl, StringKey> = {
   mode: "operating_mode",
   boost: "boost",
@@ -18,6 +26,8 @@ const CONTROL_LABELS: Record<HideableControl, StringKey> = {
 const FIELD_LABELS: Record<string, StringKey> = {
   device_id: "editor_device",
   hide_controls: "editor_hide_controls",
+  hide_levels: "editor_hide_levels",
+  hide_modes: "editor_hide_modes",
   disable_more_info: "editor_disable_more_info",
 };
 
@@ -44,6 +54,8 @@ export function checkedConfig(config: MaicoKwlCardConfig): MaicoKwlCardConfig {
     throw new Error("Invalid configuration: expected an object.");
   }
   checkedList(config, "hide_controls", HIDEABLE_CONTROLS);
+  checkedList(config, "hide_levels", LEVELS);
+  checkedList(config, "hide_modes", MODES);
   const { disable_more_info: noDialogs } = config;
   if (noDialogs !== undefined && noDialogs !== null && typeof noDialogs !== "boolean") {
     throw new Error(`Invalid configuration: disable_more_info must be true or false, got ${JSON.stringify(noDialogs)}.`);
@@ -61,13 +73,30 @@ export function checkedConfig(config: MaicoKwlCardConfig): MaicoKwlCardConfig {
   return config;
 }
 
-/** The controls the config hides. */
-export function hiddenControls(config: MaicoKwlCardConfig | undefined): ReadonlySet<HideableControl> {
-  return new Set(config ? checkedList(config, "hide_controls", HIDEABLE_CONTROLS) : []);
+/** What the config hides of the controls. */
+export interface Hidden {
+  controls: ReadonlySet<HideableControl>;
+  levels: ReadonlySet<Level>;
+  modes: ReadonlySet<Mode>;
 }
 
-const options = <T extends string>(values: readonly T[], label: (value: T) => StringKey) =>
-  values.map((value) => ({ value, label: browserLocalize(label(value)) }));
+export function hidden(config: MaicoKwlCardConfig | undefined): Hidden {
+  const list = <T extends string>(key: string, allowed: readonly T[]) =>
+    new Set(config ? checkedList(config, key, allowed) : []);
+  return {
+    controls: list("hide_controls", HIDEABLE_CONTROLS),
+    levels: list("hide_levels", LEVELS),
+    modes: list("hide_modes", MODES),
+  };
+}
+
+const checkboxes = <T extends string>(values: readonly T[], label: (value: T) => StringKey) => ({
+  select: {
+    multiple: true,
+    mode: "list",
+    options: values.map((value) => ({ value, label: browserLocalize(label(value)) })),
+  },
+});
 
 /**
  * The editor: HA's own form. The lists say what to hide, so a card without
@@ -77,12 +106,9 @@ export function configForm() {
   return {
     schema: [
       { name: "device_id", selector: { device: { filter: { integration: DOMAIN } } } },
-      {
-        name: "hide_controls",
-        selector: {
-          select: { multiple: true, mode: "list", options: options(HIDEABLE_CONTROLS, (c) => CONTROL_LABELS[c]) },
-        },
-      },
+      { name: "hide_controls", selector: checkboxes(HIDEABLE_CONTROLS, (c) => CONTROL_LABELS[c]) },
+      { name: "hide_levels", selector: checkboxes(LEVELS, (level) => `level_${level}` as const) },
+      { name: "hide_modes", selector: checkboxes(MODES, (mode) => `mode_${mode}` as const) },
       { name: "disable_more_info", selector: { boolean: {} } },
     ],
     computeLabel: (schema: { name: string }) => {

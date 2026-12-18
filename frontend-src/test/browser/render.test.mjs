@@ -1,7 +1,7 @@
 // The card renders its parts in both themes without errors. With Chromium it
-// saves the screenshots the docs use (docs/images/card-{light,dark}.png and
-// card-meter-{light,dark}.png); other engines write theirs to test/out/ for
-// a look.
+// saves the screenshots the docs use (docs/images/card-{light,dark}.png,
+// card-meter-{light,dark}.png and card-wall-light.png); other engines write
+// theirs to test/out/ for a look.
 
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
@@ -50,3 +50,14 @@ for (const theme of ["light", "dark"]) {
     await view.close();
   });
 }
+
+test("renders for a wall display with boost only", async () => {
+  const view = await openCard({ config: { hide_controls: ["mode", "season", "level"], disable_more_info: true } });
+  assert.equal(await view.card.locator(".mode-row .button").count(), 1, "boost only");
+  assert.deepEqual(view.errors, []);
+
+  await mkdir(OUT, { recursive: true });
+  const name = ENGINE === "chromium" ? "card-wall-light.png" : `${ENGINE}-wall-light.png`;
+  await view.page.locator("#frame").screenshot({ path: join(OUT, name), animations: "disabled" });
+  await view.close();
+});

@@ -3,6 +3,40 @@
 What changed in each version of the Maico KWL integration, newest first. The text of each
 [GitHub release](https://github.com/mkshb/hass-maico-kwl/releases) is taken from here.
 
+## 0.8.0 (2026-12-18)
+
+The dashboard card can now be set up for a wall display: hide controls, levels and modes, and
+turn off the entity dialogs. In *Auto sensor* the level bar sets the level, as the fan entity
+already does. Thanks to @nico-pinnecke for the suggestions in #48.
+
+### What's new
+
+- **Hide controls.** The card option `hide_controls` leaves out the operating mode, boost, season
+  or the ventilation level. Without the mode select the remaining buttons share the row, so a
+  wall display can offer boost alone as one wide button.
+- **Hide levels and modes.** `hide_levels` leaves levels out of the level bar, for example *Off*
+  and *Humidity*; `hide_modes` leaves operating modes out of the mode select, for example
+  *Manual*. If the unit runs a hidden level, the hint below the bar names it; a hidden mode the
+  unit runs, for example after a change at the control panel, still shows in the select but
+  cannot be picked.
+- **No entity dialogs.** With `disable_more_info: true` a tap on the diagram, a tile, the energy,
+  a filter or the season opens no dialog; the controls still work.
+- All options are in the card editor as well. They only change what the card shows and are not a
+  permission: the unit's entities can still be changed elsewhere in Home Assistant. Details:
+  [Dashboard card](https://github.com/mkshb/hass-maico-kwl/blob/main/docs/dashboard-card.md#options).
+
+### What changed
+
+- **Level bar in Auto sensor.** It was locked in *Auto sensor*, although the unit runs a level set
+  there at once and keeps its sensor control, which the fan entity has used since 0.4.2. A tap now
+  sets the level for the *Ventilation level duration*, then the unit picks the level from its
+  sensors again; the hint below the bar says for how long. In *Auto time* the bar stays locked.
+
+### Do I need to do anything?
+
+- **Update and restart**, then reload the dashboard in the browser once.
+- **Card on a wall display?** Pick what it should offer in the card editor.
+
 ## 0.7.0 (2026-12-03)
 
 The unit's own power meter: how efficiently the fans move the air, how much heat comes back per

@@ -54,7 +54,7 @@ export function renderEnergy(
   hass: HomeAssistant,
   device: KwlDevice,
   energy: EnergyToday | undefined,
-  moreInfo: (key: EntityKey) => void,
+  moreInfo: ((key: EntityKey) => void) | undefined,
 ): TemplateResult | typeof nothing {
   if (!device.entityId(KEY.ventilationEnergy) || energy?.ventilation === undefined) return nothing;
   const t = (key: StringKey, values?: Record<string, string | number>) => localize(hass, key, values);
@@ -80,15 +80,16 @@ export function renderEnergy(
       ${rows.map((row) => {
         // A sliver stays visible next to a much larger value.
         const share = max > 0 ? Math.max(0.015, row.value / max) : 0;
-        return html`
-          <button type="button" class="energy-row" @click=${() => moreInfo(row.key)}>
-            <span class="energy-line">
-              <span>${t(row.label)}</span>
-              <span class="energy-value">${formatKwh(hass, row.value)}</span>
-            </span>
-            <span class="bar"><span class=${`bar-fill energy-${row.kind}`} style=${`width: ${share * 100}%`}></span></span>
-          </button>
+        const content = html`
+          <span class="energy-line">
+            <span>${t(row.label)}</span>
+            <span class="energy-value">${formatKwh(hass, row.value)}</span>
+          </span>
+          <span class="bar"><span class=${`bar-fill energy-${row.kind}`} style=${`width: ${share * 100}%`}></span></span>
         `;
+        return moreInfo
+          ? html`<button type="button" class="energy-row" @click=${() => moreInfo(row.key)}>${content}</button>`
+          : html`<div class="energy-row">${content}</div>`;
       })}
     </div>
   `;
@@ -117,6 +118,8 @@ export const energyStyles = css`
     color: var(--primary-text-color);
     font: inherit;
     text-align: left;
+  }
+  button.energy-row {
     cursor: pointer;
   }
   .energy-row:focus-visible {

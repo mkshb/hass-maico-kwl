@@ -18,6 +18,7 @@ const CONTROL_LABELS: Record<HideableControl, StringKey> = {
 const FIELD_LABELS: Record<string, StringKey> = {
   device_id: "editor_device",
   hide_controls: "editor_hide_controls",
+  disable_more_info: "editor_disable_more_info",
 };
 
 /** A list of allowed values; unset means an empty list. */
@@ -43,6 +44,10 @@ export function checkedConfig(config: MaicoKwlCardConfig): MaicoKwlCardConfig {
     throw new Error("Invalid configuration: expected an object.");
   }
   checkedList(config, "hide_controls", HIDEABLE_CONTROLS);
+  const { disable_more_info: noDialogs } = config;
+  if (noDialogs !== undefined && noDialogs !== null && typeof noDialogs !== "boolean") {
+    throw new Error(`Invalid configuration: disable_more_info must be true or false, got ${JSON.stringify(noDialogs)}.`);
+  }
   if (config.device_id === undefined || config.device_id === null) return config;
   if (typeof config.device_id !== "string") {
     throw new Error(
@@ -78,6 +83,7 @@ export function configForm() {
           select: { multiple: true, mode: "list", options: options(HIDEABLE_CONTROLS, (c) => CONTROL_LABELS[c]) },
         },
       },
+      { name: "disable_more_info", selector: { boolean: {} } },
     ],
     computeLabel: (schema: { name: string }) => {
       const key = FIELD_LABELS[schema.name];

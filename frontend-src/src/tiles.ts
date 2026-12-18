@@ -200,15 +200,21 @@ export function buildTiles(
 export function renderTiles(
   hass: HomeAssistant,
   tiles: Tile[],
-  moreInfo: (entityId: string | undefined) => void,
+  moreInfo: ((entityId: string | undefined) => void) | undefined,
 ): TemplateResult | typeof nothing {
   if (!tiles.length) return nothing;
+  // Without moreInfo the tiles only show their values.
+  const tileElement = (tile: Tile, content: TemplateResult) =>
+    moreInfo
+      ? html`<button class="tile" type="button" @click=${() => moreInfo(tile.moreInfo)}>${content}</button>`
+      : html`<div class="tile">${content}</div>`;
   const t = (key: StringKey) => localize(hass, key);
   return html`
     <div class="tiles">
       ${tiles.map(
-        (tile) => html`
-          <button class="tile" type="button" @click=${() => moreInfo(tile.moreInfo)}>
+        (tile) => tileElement(
+          tile,
+          html`
             <span class="tile-label">
               ${t(tile.label)}
               ${tile.bus
@@ -233,8 +239,8 @@ export function renderTiles(
                     : nothing}${tile.sub}
                 </span>`
               : nothing}
-          </button>
-        `,
+          `,
+        ),
       )}
     </div>
   `;
@@ -251,6 +257,7 @@ export const tileStyles = css`
     display: flex;
     flex-direction: column;
     gap: 2px;
+    box-sizing: border-box;
     min-height: 72px;
     padding: 10px 12px;
     border: 0;
@@ -259,6 +266,8 @@ export const tileStyles = css`
     color: var(--primary-text-color);
     font: inherit;
     text-align: left;
+  }
+  button.tile {
     cursor: pointer;
   }
   .tile:focus-visible {

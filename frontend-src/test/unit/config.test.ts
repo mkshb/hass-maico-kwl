@@ -23,3 +23,9 @@ test("hide_controls refuses unknown controls and other types", () => {
     );
   }
 });
+
+test("disable_more_info is true or false", () => {
+  assert.equal(checkedConfig(config({ disable_more_info: true })).disable_more_info, true);
+  assert.equal(checkedConfig(config({ disable_more_info: false })).disable_more_info, false);
+  assert.throws(() => checkedConfig(config({ disable_more_info: "yes" })), /disable_more_info must be true or false/);
+});

@@ -124,3 +124,50 @@ test("screen readers reach the diagram's buttons", async () => {
   }
   await view.close();
 });
+
+test("disable_more_info: values only show, no tap opens a dialog", async () => {
+  const view = await openCard({
+    meter: true,
+    config: { disable_more_info: true },
+    states: { notice_code: { state: "512", attributes: { active: ["device_filter_dirty"] } } },
+  });
+  const { card } = view;
+  // Nothing in the diagram, the tiles, energy rows, filters or the season is a button.
+  assert.equal(await card.locator('.schematic [role="button"], .schematic [tabindex]').count(), 0);
+  assert.equal(await card.locator("button.tile, button.energy-row, button.filter").count(), 0);
+  assert.ok((await card.locator("div.tile").count()) >= 4);
+  assert.ok((await card.locator("div.energy-row").count()) >= 2);
+  assert.equal(await card.getByRole("button", { name: "Winter" }).count(), 0);
+  assert.equal(await card.getByRole("img", { name: "Winter" }).count(), 1);
+  await tap(view, card.locator(".schematic .value").first());
+  await card.locator(".tile").first().click();
+  await card.locator(".energy-row").first().click();
+  await card.locator(".filter").click();
+  await card.getByRole("img", { name: "Winter" }).click();
+  // The messages still open, but as text.
+  await card.locator(".chip").click();
+  assert.equal(await card.locator(".messages button").count(), 0);
+  await card.locator(".messages div").click();
+  assert.deepEqual(await view.moreInfo(), []);
+  // The controls still work.
+  await card.getByRole("button", { name: "Boost" }).click();
+  assert.equal((await view.serviceCalls()).length, 1);
+  await view.close();
+});
+
+test("disable_more_info keeps the layout", async () => {
+  const sizes = [];
+  for (const config of [{}, { disable_more_info: true }]) {
+    const view = await openCard({ meter: true, config });
+    sizes.push(
+      await view.card.evaluate((el) =>
+        [...el.shadowRoot.querySelectorAll(".tile, .energy-row, .filter, .mode-row > *")].map((node) => {
+          const r = node.getBoundingClientRect();
+          return [r.x, r.y, r.width, r.height].map(Math.round).join();
+        }),
+      ),
+    );
+    await view.close();
+  }
+  assert.deepEqual(sizes[1], sizes[0]);
+});

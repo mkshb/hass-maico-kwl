@@ -40,4 +40,6 @@ export interface MaicoKwlCardConfig {
   device_id?: string;
   /** Controls left out, e.g. all but boost on a wall display. */
   hide_controls?: ("mode" | "boost" | "season" | "level")[];
+  /** Taps on values open no entity dialogs. */
+  disable_more_info?: boolean;
 }

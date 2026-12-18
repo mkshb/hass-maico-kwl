@@ -13,7 +13,7 @@ import type { HideableControl } from "./config";
 import type { KwlDevice } from "./device";
 import { KEY, type EntityKey } from "./keys";
 import { localize, type StringKey } from "./localize";
-import type { HomeAssistant } from "./types";
+import type { HassEntityState, HomeAssistant } from "./types";
 
 const LEVELS = ["off", "humidity_protection", "reduced", "nominal", "intensive"] as const;
 
@@ -57,7 +57,8 @@ export interface ControlsContext {
   narrow: boolean;
   /** Controls the card config leaves out. */
   hidden: ReadonlySet<HideableControl>;
-  moreInfo: (key: EntityKey) => void;
+  /** Opens an entity's dialog; without it season and filters take no taps. */
+  moreInfo?: (key: EntityKey) => void;
   /** The value to show: a pending change, else the reported one. */
   shown: (control: Control) => string | undefined;
   pending: (control: Control) => boolean;
@@ -204,21 +205,31 @@ function renderModeAndBoost(ctx: ControlsContext): TemplateResult | typeof nothi
           </button>`
         : nothing}
       ${seasonState && (seasonState.state === "summer" || seasonState.state === "winter")
-        ? html`<button
-            type="button"
-            class="button"
-            aria-label=${hass.formatEntityState(seasonState)}
-            title=${hass.formatEntityState(seasonState)}
-            @click=${() => ctx.moreInfo(KEY.season)}
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true" class="fill-icon">
-              ${svg`<path d=${seasonState.state === "summer" ? mdiWhiteBalanceSunny : mdiSnowflake}></path>`}
-            </svg>
-            ${label(hass.formatEntityState(seasonState))}
-          </button>`
+        ? renderSeason(ctx, seasonState, label)
         : nothing}
     </div>
   `;
+}
+
+/** The season: a tap opens its entity to switch it, without dialogs it only shows. */
+function renderSeason(
+  ctx: ControlsContext,
+  seasonState: HassEntityState,
+  label: (text: string) => TemplateResult | typeof nothing,
+): TemplateResult {
+  const name = ctx.hass.formatEntityState(seasonState);
+  const content = html`
+    <svg viewBox="0 0 24 24" aria-hidden="true" class="fill-icon">
+      ${svg`<path d=${seasonState.state === "summer" ? mdiWhiteBalanceSunny : mdiSnowflake}></path>`}
+    </svg>
+    ${label(name)}
+  `;
+  const moreInfo = ctx.moreInfo;
+  return moreInfo
+    ? html`<button type="button" class="button" aria-label=${name} title=${name} @click=${() => moreInfo(KEY.season)}>
+        ${content}
+      </button>`
+    : html`<div class="button static" role="img" aria-label=${name} title=${name}>${content}</div>`;
 }
 
 function renderFilters(ctx: ControlsContext): TemplateResult | typeof nothing {
@@ -235,8 +246,7 @@ function renderFilters(ctx: ControlsContext): TemplateResult | typeof nothing {
         const months = device.number(runtimeKey);
         const share = months ? Math.min(1, days / (months * DAYS_PER_MONTH)) : 1;
         const level = days === 0 ? "due" : days <= FILTER_SOON_DAYS ? "soon" : "ok";
-        return html`
-          <button type="button" class="filter" @click=${() => ctx.moreInfo(remainingKey)}>
+        const content = html`
             <span class="filter-head">
               <span class="control-label">${t(label)}</span>
               <span class=${`filter-days ${level}`}>
@@ -244,8 +254,11 @@ function renderFilters(ctx: ControlsContext): TemplateResult | typeof nothing {
               </span>
             </span>
             <span class="bar"><span class=${`bar-fill ${level}`} style=${`width: ${share * 100}%`}></span></span>
-          </button>
         `;
+        const moreInfo = ctx.moreInfo;
+        return moreInfo
+          ? html`<button type="button" class="filter" @click=${() => moreInfo(remainingKey)}>${content}</button>`
+          : html`<div class="filter">${content}</div>`;
       })}
       ${nextChange ? html`<div class="hint">${t("filter_next_change", { date: nextChange })}</div>` : nothing}
     </div>
@@ -415,6 +428,9 @@ export const controlStyles = css`
     font: inherit;
     font-size: 14px;
     font-weight: 500;
+    box-sizing: border-box;
+  }
+  button.button {
     cursor: pointer;
   }
   .button.active {
@@ -450,6 +466,8 @@ export const controlStyles = css`
     color: var(--primary-text-color);
     font: inherit;
     text-align: left;
+  }
+  button.filter {
     cursor: pointer;
   }
   .filter-head {

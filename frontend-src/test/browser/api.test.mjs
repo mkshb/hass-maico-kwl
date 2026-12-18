@@ -116,6 +116,7 @@ test("the editor is HA's own form with a unit picker and the options", async () 
       labels: form.schema.map((field) => form.computeLabel(field)),
       refusesNumber: refused({ type: "custom:maico-kwl-card", device_id: 7 }),
       refusesControl: refused({ type: "custom:maico-kwl-card", hide_controls: ["filters"] }),
+      refusesDialogs: refused({ type: "custom:maico-kwl-card", disable_more_info: "yes" }),
       refusesUnit: refused({ type: "custom:maico-kwl-card", device_id: "unit" }),
     };
   });
@@ -137,10 +138,12 @@ test("the editor is HA's own form with a unit picker and the options", async () 
         },
       },
     },
+    { name: "disable_more_info", selector: { boolean: {} } },
   ]);
-  assert.deepEqual(form.labels, ["Unit", "Hide controls"]);
+  assert.deepEqual(form.labels, ["Unit", "Hide controls", "Don't open entity dialogs"]);
   assert.equal(form.refusesNumber, true);
   assert.equal(form.refusesControl, true);
+  assert.equal(form.refusesDialogs, true);
   assert.equal(form.refusesUnit, false);
   await view.close();
 });

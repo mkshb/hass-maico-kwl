@@ -9,6 +9,7 @@ import { renderHeader, headerStyles } from "./header";
 import { browserLocalize, localize } from "./localize";
 import { renderSchematic, schematicStyles } from "./schematic";
 import { buildTiles, renderTiles, tileStyles } from "./tiles";
+import type { EntityKey } from "./keys";
 import type { HomeAssistant, MaicoKwlCardConfig } from "./types";
 
 const CARD_TYPE = "maico-kwl-card";
@@ -252,7 +253,7 @@ export class MaicoKwlCard extends LitElement {
       device,
       narrow: this._width > 0 && this._width < NARROW_PX,
       hidden: hiddenControls(this._config),
-      moreInfo: (key) => this._moreInfo(device.entityId(key)),
+      moreInfo: this._moreInfoFor(device),
       shown: (control) => this._pending.get(control)?.value ?? REPORTED[control](device),
       pending: (control) => this._pending.has(control),
       change: (control, value, send) => {
@@ -299,7 +300,7 @@ export class MaicoKwlCard extends LitElement {
           device,
           expanded: this._messagesExpanded,
           toggle: () => (this._messagesExpanded = !this._messagesExpanded),
-          moreInfo: (key) => this._moreInfo(device.entityId(key)),
+          moreInfo: this._moreInfoFor(device),
         })}
         <div class="content">
           ${renderSchematic({
@@ -308,14 +309,20 @@ export class MaicoKwlCard extends LitElement {
             uid: this._uid,
             // The SVG is 420 units wide, drawn into the card minus its padding.
             scale: this._width ? SCHEMATIC_WIDTH / Math.min(SCHEMATIC_MAX_PX, this._width - 32) : 1,
-            moreInfo: (key) => this._moreInfo(device.entityId(key)),
+            moreInfo: this._moreInfoFor(device),
           })}
-          ${renderTiles(this.hass, tiles, (entityId) => this._moreInfo(entityId))}
-          ${renderEnergy(this.hass, device, this._energyToday, (key) => this._moreInfo(device.entityId(key)))}
+          ${renderTiles(this.hass, tiles, this._config.disable_more_info ? undefined : (entityId) => this._moreInfo(entityId))}
+          ${renderEnergy(this.hass, device, this._energyToday, this._moreInfoFor(device))}
           ${renderControls(this._controls(device))}
         </div>
       </ha-card>
     `;
+  }
+
+  /** Opens the dialog of one of the unit's entities, unless the config turns dialogs off. */
+  private _moreInfoFor(device: KwlDevice): ((key: EntityKey) => void) | undefined {
+    if (this._config?.disable_more_info) return undefined;
+    return (key) => this._moreInfo(device.entityId(key));
   }
 
   private _moreInfo(entityId: string | undefined): void {

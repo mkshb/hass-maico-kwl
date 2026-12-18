@@ -9,15 +9,14 @@ import {
 } from "@mdi/js";
 import { css, html, nothing, svg, type TemplateResult } from "lit";
 
+import { LEVELS, type HideableControl, type Hidden, type Level } from "./config";
 import type { KwlDevice } from "./device";
 import { KEY, type EntityKey } from "./keys";
 import { localize, type StringKey } from "./localize";
-import type { HomeAssistant } from "./types";
-
-const LEVELS = ["off", "humidity_protection", "reduced", "nominal", "intensive"] as const;
+import type { HassEntityState, HomeAssistant } from "./types";
 
 // On a narrow card the level bar shows these instead of words.
-const LEVEL_ICONS: Record<(typeof LEVELS)[number], string> = {
+const LEVEL_ICONS: Record<Level, string> = {
   off: mdiFanOff,
   humidity_protection: mdiWaterPercent,
   reduced: mdiFanSpeed1,
@@ -25,8 +24,12 @@ const LEVEL_ICONS: Record<(typeof LEVELS)[number], string> = {
   intensive: mdiFanSpeed3,
 };
 
-// In these modes the unit picks the level itself, so the level bar is locked.
-const AUTO_MODES = new Set(["auto_time", "auto_sensor"]);
+// In this mode the unit picks the level itself, so the level bar is locked.
+const AUTO_MODES = new Set(["auto_time"]);
+// In this mode the unit runs a written level at once and keeps its sensor
+// control: the level holds for the ventilation level duration (153), then the
+// unit picks again. The fan entity does the same.
+const OVERRIDE_MODES = new Set(["auto_sensor"]);
 
 // Days per month for the filter interval, which the unit keeps in months.
 const DAYS_PER_MONTH = 30.44;
@@ -54,7 +57,10 @@ export interface ControlsContext {
   device: KwlDevice;
   /** The card is too narrow for words in the level bar. */
   narrow: boolean;
-  moreInfo: (key: EntityKey) => void;
+  /** Controls, levels and modes the card config leaves out. */
+  hidden: Hidden;
+  /** Opens an entity's dialog; without it season and filters take no taps. */
+  moreInfo?: (key: EntityKey) => void;
   /** The value to show: a pending change, else the reported one. */
   shown: (control: Control) => string | undefined;
   pending: (control: Control) => boolean;
@@ -74,13 +80,15 @@ function renderLevels(ctx: ControlsContext): TemplateResult | typeof nothing {
   const { hass, device } = ctx;
   const t = (key: StringKey, values?: Record<string, string>) => localize(hass, key, values);
   const levelState = device.stateObj(KEY.ventilationLevel);
-  if (!levelState) return nothing;
+  // Hidden levels are left out; the running one is then named in the hint.
+  const levels = LEVELS.filter((level) => !ctx.hidden.levels.has(level));
+  if (!levelState || ctx.hidden.controls.has("level") || !levels.length) return nothing;
   const modeState = device.stateObj(KEY.operatingMode);
 
   const mode = ctx.shown("mode");
   const auto = mode !== undefined && AUTO_MODES.has(mode);
   // The bar shows the running level, and a tap stores the setpoint. Where the
-  // two differ (auto modes, unit off, boost) a tap would store a level the
+  // two differ (Auto time, unit off, boost) a tap would store a level the
   // unit does not run, so the bar is locked there.
   const lock = auto && modeState
     ? t("level_auto_hint", { mode: hass.formatEntityState(modeState, mode) })
@@ -89,6 +97,9 @@ function renderLevels(ctx: ControlsContext): TemplateResult | typeof nothing {
       : ctx.shown("boost") === "on"
         ? t("level_boost_hint")
         : undefined;
+  const override = lock === undefined && mode !== undefined && OVERRIDE_MODES.has(mode) && modeState
+    ? overrideHint(ctx, hass.formatEntityState(modeState, mode))
+    : undefined;
   const current = ctx.shown("level");
   const pending = ctx.pending("level");
   const offLocked = device.isOn(KEY.offLock) ?? false;
@@ -97,7 +108,7 @@ function renderLevels(ctx: ControlsContext): TemplateResult | typeof nothing {
     <div class="control levels">
       <div class="control-label" id="kwl-level-label">${t("ventilation_level")}</div>
       <div class=${lock ? "segments locked" : "segments"} role="group" aria-labelledby="kwl-level-label">
-        ${LEVELS.map((level) => {
+        ${levels.map((level) => {
           const active = level === current;
           const disabled = lock !== undefined || (level === "off" && offLocked);
           return html`<button
@@ -117,23 +128,35 @@ function renderLevels(ctx: ControlsContext): TemplateResult | typeof nothing {
           </button>`;
         })}
       </div>
-      ${renderLevelHint(ctx, current, lock)}
+      ${renderLevelHint(ctx, current, lock ?? override)}
     </div>
   `;
+}
+
+/** What a tap does in a mode that keeps its own control: override it for a while. */
+function overrideHint(ctx: ControlsContext, mode: string): string {
+  const minutes = ctx.device.number(KEY.ventLevelDuration);
+  return minutes !== undefined && minutes > 0
+    ? localize(ctx.hass, "level_override_hint", { mode, minutes: String(Math.round(minutes)) })
+    : localize(ctx.hass, "level_override_hint_plain", { mode });
 }
 
 function renderLevelHint(
   ctx: ControlsContext,
   current: string | undefined,
-  lock: string | undefined,
+  note: string | undefined,
 ): TemplateResult | typeof nothing {
-  const t = (key: StringKey) => localize(ctx.hass, key);
-  // With icons only, name the running level in words below the bar.
+  const t = (key: StringKey, values?: Record<string, string>) => localize(ctx.hass, key, values);
+  const level = current && (LEVELS as readonly string[]).includes(current) ? (current as Level) : undefined;
+  // A hidden running level has no segment, and with icons only the segment
+  // has no words: name it below the bar.
   const parts = [
-    ctx.narrow && current && (LEVELS as readonly string[]).includes(current)
-      ? t(`level_${current as (typeof LEVELS)[number]}`)
-      : undefined,
-    lock,
+    level && ctx.hidden.levels.has(level)
+      ? t("level_running", { level: t(`level_${level}`) })
+      : level && ctx.narrow
+        ? t(`level_${level}`)
+        : undefined,
+    note,
   ].filter(Boolean);
   return parts.length ? html`<div class="hint">${parts.join(" · ")}</div>` : nothing;
 }
@@ -141,20 +164,28 @@ function renderLevelHint(
 function renderModeAndBoost(ctx: ControlsContext): TemplateResult | typeof nothing {
   const { hass, device } = ctx;
   const t = (key: StringKey) => localize(hass, key);
-  const modeState = device.stateObj(KEY.operatingMode);
-  const boostEntity = device.has(KEY.boost) ? device.entityId(KEY.boost) : undefined;
-  const seasonState = device.stateObj(KEY.season);
+  const shows = (control: HideableControl) => !ctx.hidden.controls.has(control);
+  const modeState = shows("mode") ? device.stateObj(KEY.operatingMode) : undefined;
+  const boostEntity = shows("boost") && device.has(KEY.boost) ? device.entityId(KEY.boost) : undefined;
+  const seasonState = shows("season") ? device.stateObj(KEY.season) : undefined;
   if (!modeState && !boostEntity && !seasonState) return nothing;
 
-  const options = (modeState?.attributes.options as string[] | undefined) ?? [];
   const mode = ctx.shown("mode");
+  // Hidden modes are left out, unless the unit runs one: then it is shown
+  // but cannot be picked, so the select never shows a wrong mode.
+  const hiddenModes = ctx.hidden.modes as ReadonlySet<string>;
+  const options = ((modeState?.attributes.options as string[] | undefined) ?? []).filter(
+    (option) => !hiddenModes.has(option) || option === mode,
+  );
   const boostOn = ctx.shown("boost") === "on";
   const boostClass = ["button", boostOn ? "active" : "", ctx.pending("boost") ? "pending" : ""].join(" ");
   // On a narrow card the buttons keep only their icons.
   const label = (text: string) => (ctx.narrow ? nothing : html`<span>${text}</span>`);
 
+  // Without the mode select the buttons share the row, e.g. a wide boost
+  // button on a wall display.
   return html`
-    <div class="mode-row">
+    <div class=${modeState ? "mode-row" : "mode-row buttons-only"}>
       ${modeState
         ? html`<label class="control mode">
             <span class="control-label">${t("operating_mode")}</span>
@@ -166,7 +197,7 @@ function renderModeAndBoost(ctx: ControlsContext): TemplateResult | typeof nothi
                   selectOption(ctx, "mode", KEY.operatingMode, (ev.target as HTMLSelectElement).value)}
               >
                 ${options.map(
-                  (option) => html`<option value=${option} ?selected=${option === mode}>
+                  (option) => html`<option value=${option} ?selected=${option === mode} ?disabled=${hiddenModes.has(option)}>
                     ${hass.formatEntityState(modeState, option)}
                   </option>`,
                 )}
@@ -198,21 +229,31 @@ function renderModeAndBoost(ctx: ControlsContext): TemplateResult | typeof nothi
           </button>`
         : nothing}
       ${seasonState && (seasonState.state === "summer" || seasonState.state === "winter")
-        ? html`<button
-            type="button"
-            class="button"
-            aria-label=${hass.formatEntityState(seasonState)}
-            title=${hass.formatEntityState(seasonState)}
-            @click=${() => ctx.moreInfo(KEY.season)}
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true" class="fill-icon">
-              ${svg`<path d=${seasonState.state === "summer" ? mdiWhiteBalanceSunny : mdiSnowflake}></path>`}
-            </svg>
-            ${label(hass.formatEntityState(seasonState))}
-          </button>`
+        ? renderSeason(ctx, seasonState, label)
         : nothing}
     </div>
   `;
+}
+
+/** The season: a tap opens its entity to switch it, without dialogs it only shows. */
+function renderSeason(
+  ctx: ControlsContext,
+  seasonState: HassEntityState,
+  label: (text: string) => TemplateResult | typeof nothing,
+): TemplateResult {
+  const name = ctx.hass.formatEntityState(seasonState);
+  const content = html`
+    <svg viewBox="0 0 24 24" aria-hidden="true" class="fill-icon">
+      ${svg`<path d=${seasonState.state === "summer" ? mdiWhiteBalanceSunny : mdiSnowflake}></path>`}
+    </svg>
+    ${label(name)}
+  `;
+  const moreInfo = ctx.moreInfo;
+  return moreInfo
+    ? html`<button type="button" class="button" aria-label=${name} title=${name} @click=${() => moreInfo(KEY.season)}>
+        ${content}
+      </button>`
+    : html`<div class="button static" role="img" aria-label=${name} title=${name}>${content}</div>`;
 }
 
 function renderFilters(ctx: ControlsContext): TemplateResult | typeof nothing {
@@ -229,8 +270,7 @@ function renderFilters(ctx: ControlsContext): TemplateResult | typeof nothing {
         const months = device.number(runtimeKey);
         const share = months ? Math.min(1, days / (months * DAYS_PER_MONTH)) : 1;
         const level = days === 0 ? "due" : days <= FILTER_SOON_DAYS ? "soon" : "ok";
-        return html`
-          <button type="button" class="filter" @click=${() => ctx.moreInfo(remainingKey)}>
+        const content = html`
             <span class="filter-head">
               <span class="control-label">${t(label)}</span>
               <span class=${`filter-days ${level}`}>
@@ -238,8 +278,11 @@ function renderFilters(ctx: ControlsContext): TemplateResult | typeof nothing {
               </span>
             </span>
             <span class="bar"><span class=${`bar-fill ${level}`} style=${`width: ${share * 100}%`}></span></span>
-          </button>
         `;
+        const moreInfo = ctx.moreInfo;
+        return moreInfo
+          ? html`<button type="button" class="filter" @click=${() => moreInfo(remainingKey)}>${content}</button>`
+          : html`<div class="filter">${content}</div>`;
       })}
       ${nextChange ? html`<div class="hint">${t("filter_next_change", { date: nextChange })}</div>` : nothing}
     </div>
@@ -351,6 +394,13 @@ export const controlStyles = css`
     align-items: flex-end;
     gap: 8px;
   }
+  /* The mode's label holds the space above the row; without it the row does. */
+  .buttons-only {
+    margin-top: 16px;
+  }
+  .buttons-only .button {
+    flex: 1 1 0;
+  }
   .mode {
     flex: 1 1 auto;
     min-width: 0;
@@ -406,6 +456,9 @@ export const controlStyles = css`
     font: inherit;
     font-size: 14px;
     font-weight: 500;
+    box-sizing: border-box;
+  }
+  button.button {
     cursor: pointer;
   }
   .button.active {
@@ -441,6 +494,8 @@ export const controlStyles = css`
     color: var(--primary-text-color);
     font: inherit;
     text-align: left;
+  }
+  button.filter {
     cursor: pointer;
   }
   .filter-head {

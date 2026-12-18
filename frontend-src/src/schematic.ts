@@ -36,7 +36,8 @@ export interface SchematicContext {
    * Text grows by it, so it stays readable on a narrow card.
    */
   scale: number;
-  moreInfo: (key: EntityKey) => void;
+  /** Opens an entity's dialog; without it the diagram takes no taps. */
+  moreInfo?: (key: EntityKey) => void;
 }
 
 export function renderSchematic(ctx: SchematicContext): TemplateResult {
@@ -82,14 +83,15 @@ export function renderSchematic(ctx: SchematicContext): TemplateResult {
   const sheen = (flow: number | undefined) =>
     `${Math.min(12, Math.max(2, (SHEEN_SECONDS * SHEEN_REFERENCE_FLOW) / Math.max(flow ?? SHEEN_REFERENCE_FLOW, 1))).toFixed(2)}s`;
 
+  const moreInfo = ctx.moreInfo;
   const clickable = (key: EntityKey, content: SVGTemplateResult, label: string) =>
-    device.entityId(key)
+    moreInfo && device.entityId(key)
       ? svg`<g class="clickable" role="button" tabindex="0" aria-label=${label}
-          @click=${() => ctx.moreInfo(key)}
+          @click=${() => moreInfo(key)}
           @keydown=${(ev: KeyboardEvent) => {
             if (ev.key === "Enter" || ev.key === " ") {
               ev.preventDefault();
-              ctx.moreInfo(key);
+              moreInfo(key);
             }
           }}>${content}</g>`
       : content;

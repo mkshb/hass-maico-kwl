@@ -37,7 +37,8 @@ export interface HeaderContext {
   device: KwlDevice;
   expanded: boolean;
   toggle: () => void;
-  moreInfo: (key: EntityKey) => void;
+  /** Opens a code's dialog; without it the messages are plain text. */
+  moreInfo?: (key: EntityKey) => void;
 }
 
 export function renderHeader(ctx: HeaderContext): TemplateResult {
@@ -72,13 +73,15 @@ export function renderHeader(ctx: HeaderContext): TemplateResult {
       ? html`<ul class="messages">
           ${messages.map(
             (message) => html`<li>
-              <button
-                type="button"
-                class=${message.kind}
-                @click=${() => ctx.moreInfo(message.kind === "fault" ? KEY.faultCode : KEY.noticeCode)}
-              >
-                ${message.text}
-              </button>
+              ${ctx.moreInfo
+                ? html`<button
+                    type="button"
+                    class=${message.kind}
+                    @click=${() => ctx.moreInfo!(message.kind === "fault" ? KEY.faultCode : KEY.noticeCode)}
+                  >
+                    ${message.text}
+                  </button>`
+                : html`<div class=${message.kind}>${message.text}</div>`}
             </li>`,
           )}
         </ul>`
@@ -146,7 +149,9 @@ export const headerStyles = css`
     padding: 0;
     list-style: none;
   }
-  .messages button {
+  .messages button,
+  .messages div {
+    box-sizing: border-box;
     width: 100%;
     padding: 8px 12px;
     border: 0;
@@ -154,6 +159,8 @@ export const headerStyles = css`
     font: inherit;
     font-size: 13px;
     text-align: left;
+  }
+  .messages button {
     cursor: pointer;
   }
   .messages .notice {

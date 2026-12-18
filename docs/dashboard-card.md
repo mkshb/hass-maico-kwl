@@ -36,6 +36,40 @@ device_id: 0123456789abcdef0123456789abcdef  # optional, the first unit if left 
 After an update of the integration, reload the dashboard in the browser once, so the browser loads
 the new card.
 
+## Options
+
+All options are in the card editor as well. Without them the card shows everything.
+
+| Option | What it does |
+|---|---|
+| `device_id` | The unit, the first one if left out. |
+| `hide_controls` | Controls to leave out: `mode`, `boost`, `season`, `level`. Without the mode select, the remaining buttons share the row. |
+| `hide_levels` | Levels to leave out of the level bar: `off`, `humidity_protection`, `reduced`, `nominal`, `intensive`. If the unit runs a hidden level, no segment is lit and the hint below the bar names the level. |
+| `hide_modes` | Operating modes to leave out of the mode select: `off`, `manual`, `auto_time`, `auto_sensor`, `eco_supply_air`, `eco_exhaust_air`. If the unit runs a hidden mode, for example after a change at the control panel, the select still shows it, but it cannot be picked. |
+| `disable_more_info` | `true`: tapping a value opens no entity dialog. The diagram, tiles, energy, filters and the season only show their values; the controls still work. |
+
+A wall display that offers nothing but boost, as a wide button:
+
+<img src="images/card-wall-light.png" alt="Maico KWL card with boost as the only control" width="380">
+
+```yaml
+type: custom:maico-kwl-card
+hide_controls: [mode, season, level]
+disable_more_info: true
+```
+
+A level bar without *Off* and *Humidity*, and a mode select without *Manual* and *Off*:
+
+```yaml
+type: custom:maico-kwl-card
+hide_levels: [off, humidity_protection]
+hide_modes: [off, manual]
+```
+
+These options only change what the card shows; they are not a permission. Anyone who opens the
+unit's entities elsewhere in Home Assistant can still change everything. To lock a display for
+good, sign it in as a Home Assistant user that has no access to the rest.
+
 ## What it shows
 
 - **Airflow diagram**: outdoor air to supply air on top, extract air to exhaust air below, the heat
@@ -58,8 +92,11 @@ the new card.
   recovered today with the electricity of the ventilation, and of a heater if one ran, as bars on
   one scale, with today's factor.
 - **Controls**: operating mode, boost, season and, below them, the ventilation level. The level bar
-  shows the level that runs; where the unit picks it itself (*Auto time*, *Auto sensor*) or runs
-  another one (off, boost) it is locked. The off level is locked while *Disable off level* is on.
+  shows the level that runs. In *Auto sensor* a tap sets the level for the *Ventilation level
+  duration* (30 minutes, for example), then the unit picks the level from its sensors again; the
+  hint below the bar says so. In *Auto time*, where the unit picks the level itself, and while it
+  runs another one (off, boost), the bar is locked. The off level is locked while *Disable off
+  level* is on.
   A change of mode, boost or level shows at once and pulses until the unit reports it, which can
   take a few seconds; after 35 seconds, or when sending fails, the card shows the reported value
   again. A tap on the season opens its entity to switch between summer and winter.
@@ -69,7 +106,8 @@ the new card.
 
 Parts the unit does not have (accessories, sensors) are simply left out. Without a summer bypass
 entity, or while its state is unknown, the diagram draws no bypass. Tapping a value opens its
-entity, for bus values the source entity. On narrow screens the level bar switches to icons.
+entity, for bus values the source entity, unless `disable_more_info` is set. On narrow screens the
+level bar switches to icons.
 
 ## Problems with the card
 

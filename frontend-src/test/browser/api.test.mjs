@@ -97,7 +97,7 @@ test("sections view: full width by default, never narrower than 9 columns, own h
   await view.close();
 });
 
-test("the editor is HA's own form with a unit picker", async () => {
+test("the editor is HA's own form with a unit picker and the options", async () => {
   const view = await openCard();
   const form = await view.page.evaluate(() => {
     const Card = customElements.get("maico-kwl-card");
@@ -113,17 +113,80 @@ test("the editor is HA's own form with a unit picker", async () => {
     return {
       customEditor: typeof Card.getConfigElement,
       schema: form.schema,
-      label: form.computeLabel(form.schema[0]),
+      labels: form.schema.map((field) => form.computeLabel(field)),
       refusesNumber: refused({ type: "custom:maico-kwl-card", device_id: 7 }),
+      refusesControl: refused({ type: "custom:maico-kwl-card", hide_controls: ["filters"] }),
+      refusesLevel: refused({ type: "custom:maico-kwl-card", hide_levels: ["boost"] }),
+      refusesMode: refused({ type: "custom:maico-kwl-card", hide_modes: ["holiday"] }),
+      refusesDialogs: refused({ type: "custom:maico-kwl-card", disable_more_info: "yes" }),
       refusesUnit: refused({ type: "custom:maico-kwl-card", device_id: "unit" }),
     };
   });
   assert.equal(form.customEditor, "undefined", "no custom editor element");
   assert.deepEqual(form.schema, [
     { name: "device_id", selector: { device: { filter: { integration: "maico_kwl" } } } },
+    {
+      name: "hide_controls",
+      selector: {
+        select: {
+          multiple: true,
+          mode: "list",
+          options: [
+            { value: "mode", label: "Operating mode" },
+            { value: "boost", label: "Boost" },
+            { value: "season", label: "Season" },
+            { value: "level", label: "Ventilation level" },
+          ],
+        },
+      },
+    },
+    {
+      name: "hide_levels",
+      selector: {
+        select: {
+          multiple: true,
+          mode: "list",
+          options: [
+            { value: "off", label: "Off" },
+            { value: "humidity_protection", label: "Humidity" },
+            { value: "reduced", label: "Reduced" },
+            { value: "nominal", label: "Nominal" },
+            { value: "intensive", label: "Intensive" },
+          ],
+        },
+      },
+    },
+    {
+      name: "hide_modes",
+      selector: {
+        select: {
+          multiple: true,
+          mode: "list",
+          options: [
+            { value: "off", label: "Off" },
+            { value: "manual", label: "Manual" },
+            { value: "auto_time", label: "Auto time" },
+            { value: "auto_sensor", label: "Auto sensor" },
+            { value: "eco_supply_air", label: "Eco supply air" },
+            { value: "eco_exhaust_air", label: "Eco exhaust air" },
+          ],
+        },
+      },
+    },
+    { name: "disable_more_info", selector: { boolean: {} } },
   ]);
-  assert.equal(form.label, "Unit");
+  assert.deepEqual(form.labels, [
+    "Unit",
+    "Hide controls",
+    "Hide ventilation levels",
+    "Hide operating modes",
+    "Don't open entity dialogs",
+  ]);
   assert.equal(form.refusesNumber, true);
+  assert.equal(form.refusesControl, true);
+  assert.equal(form.refusesLevel, true);
+  assert.equal(form.refusesMode, true);
+  assert.equal(form.refusesDialogs, true);
   assert.equal(form.refusesUnit, false);
   await view.close();
 });

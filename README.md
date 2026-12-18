@@ -112,7 +112,8 @@ search for **Maico KWL**, or in YAML:
 type: custom:maico-kwl-card
 ```
 
-What the card shows and how to choose a unit: [Dashboard card](docs/dashboard-card.md).
+What the card shows, how to choose a unit and which controls to hide, for example on a wall
+display: [Dashboard card](docs/dashboard-card.md).
 
 ## Documentation
 
@@ -124,7 +125,7 @@ What the card shows and how to choose a unit: [Dashboard card](docs/dashboard-ca
 | [Calculated values](docs/calculated-values.md) | Heat recovery power, energy and efficiency, humidity values, filter reminders, formulas and limits |
 | [Power meter](docs/power-meter.md) | Specific fan power, COP, energy split, annual performance factor and PTC heater check from a meter of the unit's power draw |
 | [Bus inputs](docs/bus-inputs.md) | Feeding room temperature, humidity and air quality from Home Assistant to the unit |
-| [Dashboard card](docs/dashboard-card.md) | Adding the card and what it shows |
+| [Dashboard card](docs/dashboard-card.md) | Adding the card, its options and what it shows |
 | [Automations](docs/automations.md) | Actions and triggers, the `maico_kwl.boost` action, example blueprints |
 | [Modbus, registers and discovery](docs/modbus.md) | Communication, register map, discovery and its limits, deviations from the Maico documentation |
 | [Troubleshooting](docs/troubleshooting.md) | Common problems, repair issues, diagnostics for a bug report |

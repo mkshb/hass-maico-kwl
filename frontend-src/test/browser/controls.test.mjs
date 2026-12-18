@@ -127,3 +127,28 @@ test("a change the unit never confirms goes back after 35 s", async () => {
   assert.equal(await active(view.card), "Nominal");
   await view.close();
 });
+
+test("the config hides controls, the remaining buttons share the row", async () => {
+  const view = await openCard({ config: { hide_controls: ["mode", "season", "level"] } });
+  assert.equal(await view.card.locator("select").count(), 0);
+  assert.equal(await view.card.locator(".levels").count(), 0);
+  assert.equal(await view.card.getByRole("button", { name: "Winter" }).count(), 0);
+  const boost = view.card.getByRole("button", { name: "Boost" });
+  const [row, button] = await Promise.all([
+    view.card.locator(".mode-row").boundingBox(),
+    boost.boundingBox(),
+  ]);
+  assert.equal(Math.round(button.width), Math.round(row.width), "boost takes the whole row");
+  await boost.click();
+  assert.deepEqual(await view.serviceCalls(), [
+    { domain: "switch", service: "turn_on", data: { entity_id: "sensor.maico_boost_ventilation" } },
+  ]);
+  await view.close();
+});
+
+test("without mode, boost and season the row is left out", async () => {
+  const view = await openCard({ config: { hide_controls: ["mode", "boost", "season"] } });
+  assert.equal(await view.card.locator(".mode-row").count(), 0);
+  assert.equal(await view.card.locator(".segment").count(), 5);
+  await view.close();
+});

@@ -38,4 +38,6 @@ export interface HomeAssistant {
 export interface MaicoKwlCardConfig {
   type: string;
   device_id?: string;
+  /** Controls left out, e.g. all but boost on a wall display. */
+  hide_controls?: ("mode" | "boost" | "season" | "level")[];
 }

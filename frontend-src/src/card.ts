@@ -1,6 +1,7 @@
 import { LitElement, css, html, nothing, type PropertyValues } from "lit";
 import { property, state } from "lit/decorators.js";
 
+import { checkedConfig, configForm, hiddenControls } from "./config";
 import { DOMAIN, KwlDevice, maicoDeviceIds } from "./device";
 import { REPORTED, controlStyles, renderControls, type Control, type ControlsContext } from "./controls";
 import { ENERGY_KEYS, energyStyles, renderEnergy, type EnergyToday } from "./energy";
@@ -29,29 +30,6 @@ const ENERGY_REFRESH_MS = 5 * 60_000;
 // not unrelated updates from HA.
 const CLOCK_MS = 60_000;
 const SCHEMATIC_MAX_PX = 460;
-
-/**
- * The config, or an error HA shows as an error card (the previous config
- * stays). An empty device_id, as the form leaves it when the unit is cleared,
- * means the first unit. Keys HA adds itself (grid_options, visibility,
- * view_layout) are left alone.
- */
-function checkedConfig(config: MaicoKwlCardConfig): MaicoKwlCardConfig {
-  if (typeof config !== "object" || config === null || Array.isArray(config)) {
-    throw new Error("Invalid configuration: expected an object.");
-  }
-  if (config.device_id === undefined || config.device_id === null) return config;
-  if (typeof config.device_id !== "string") {
-    throw new Error(
-      `Invalid configuration: device_id must be the id of a Maico KWL unit, got ${JSON.stringify(config.device_id)}.`,
-    );
-  }
-  if (config.device_id.trim() === "") {
-    const { device_id: _empty, ...rest } = config;
-    return rest;
-  }
-  return config;
-}
 
 /** A card HA offers when the user picks an entity in the card picker. */
 interface EntitySuggestion {
@@ -123,15 +101,9 @@ export class MaicoKwlCard extends LitElement {
     return { columns: 12, min_columns: 9, max_columns: 12 };
   }
 
-  /** The editor: HA's own form with a unit picker, no custom element. */
+  /** The editor: HA's own form, no custom element. */
   public static getConfigForm() {
-    return {
-      schema: [{ name: "device_id", selector: { device: { filter: { integration: DOMAIN } } } }],
-      computeLabel: () => browserLocalize("editor_device"),
-      assertConfig: (config: MaicoKwlCardConfig) => {
-        checkedConfig(config);
-      },
-    };
+    return configForm();
   }
 
   /**
@@ -279,6 +251,7 @@ export class MaicoKwlCard extends LitElement {
       hass: this.hass!,
       device,
       narrow: this._width > 0 && this._width < NARROW_PX,
+      hidden: hiddenControls(this._config),
       moreInfo: (key) => this._moreInfo(device.entityId(key)),
       shown: (control) => this._pending.get(control)?.value ?? REPORTED[control](device),
       pending: (control) => this._pending.has(control),

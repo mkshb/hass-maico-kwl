@@ -9,6 +9,7 @@ import {
 } from "@mdi/js";
 import { css, html, nothing, svg, type TemplateResult } from "lit";
 
+import type { HideableControl } from "./config";
 import type { KwlDevice } from "./device";
 import { KEY, type EntityKey } from "./keys";
 import { localize, type StringKey } from "./localize";
@@ -54,6 +55,8 @@ export interface ControlsContext {
   device: KwlDevice;
   /** The card is too narrow for words in the level bar. */
   narrow: boolean;
+  /** Controls the card config leaves out. */
+  hidden: ReadonlySet<HideableControl>;
   moreInfo: (key: EntityKey) => void;
   /** The value to show: a pending change, else the reported one. */
   shown: (control: Control) => string | undefined;
@@ -74,7 +77,7 @@ function renderLevels(ctx: ControlsContext): TemplateResult | typeof nothing {
   const { hass, device } = ctx;
   const t = (key: StringKey, values?: Record<string, string>) => localize(hass, key, values);
   const levelState = device.stateObj(KEY.ventilationLevel);
-  if (!levelState) return nothing;
+  if (!levelState || ctx.hidden.has("level")) return nothing;
   const modeState = device.stateObj(KEY.operatingMode);
 
   const mode = ctx.shown("mode");
@@ -141,9 +144,10 @@ function renderLevelHint(
 function renderModeAndBoost(ctx: ControlsContext): TemplateResult | typeof nothing {
   const { hass, device } = ctx;
   const t = (key: StringKey) => localize(hass, key);
-  const modeState = device.stateObj(KEY.operatingMode);
-  const boostEntity = device.has(KEY.boost) ? device.entityId(KEY.boost) : undefined;
-  const seasonState = device.stateObj(KEY.season);
+  const shows = (control: HideableControl) => !ctx.hidden.has(control);
+  const modeState = shows("mode") ? device.stateObj(KEY.operatingMode) : undefined;
+  const boostEntity = shows("boost") && device.has(KEY.boost) ? device.entityId(KEY.boost) : undefined;
+  const seasonState = shows("season") ? device.stateObj(KEY.season) : undefined;
   if (!modeState && !boostEntity && !seasonState) return nothing;
 
   const options = (modeState?.attributes.options as string[] | undefined) ?? [];
@@ -153,8 +157,10 @@ function renderModeAndBoost(ctx: ControlsContext): TemplateResult | typeof nothi
   // On a narrow card the buttons keep only their icons.
   const label = (text: string) => (ctx.narrow ? nothing : html`<span>${text}</span>`);
 
+  // Without the mode select the buttons share the row, e.g. a wide boost
+  // button on a wall display.
   return html`
-    <div class="mode-row">
+    <div class=${modeState ? "mode-row" : "mode-row buttons-only"}>
       ${modeState
         ? html`<label class="control mode">
             <span class="control-label">${t("operating_mode")}</span>
@@ -350,6 +356,9 @@ export const controlStyles = css`
     display: flex;
     align-items: flex-end;
     gap: 8px;
+  }
+  .buttons-only .button {
+    flex: 1 1 0;
   }
   .mode {
     flex: 1 1 auto;

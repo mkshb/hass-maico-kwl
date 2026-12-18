@@ -22,9 +22,10 @@ test("a level tap selects the option", async () => {
   await view.close();
 });
 
-test("the level bar is locked in the auto modes, off when the unit locks it", async () => {
-  let view = await openCard();
-  assert.equal(await view.card.locator(".segment:disabled").count(), 5, "auto sensor");
+test("the level bar is locked in Auto time, off when the unit locks it", async () => {
+  let view = await openCard({ states: { operating_mode: { state: "auto_time" } } });
+  assert.equal(await view.card.locator(".segment:disabled").count(), 5, "auto time");
+  assert.equal((await view.card.locator(".levels .hint").textContent()).trim(), "Level is chosen by Auto time");
   await view.close();
   view = await openCard({ states: { ...MANUAL, off_lock: { state: "on" } } });
   assert.equal(await segment(view.card, "Off").isDisabled(), true);
@@ -186,5 +187,28 @@ test("hidden modes are left out, a hidden running mode shows but cannot be picke
   assert.deepEqual(await view.serviceCalls(), [
     { domain: "select", service: "select_option", data: { entity_id: "sensor.maico_operating_mode", option: "auto_sensor" } },
   ]);
+  await view.close();
+});
+
+test("in Auto sensor a tap overrides the level for the level duration", async () => {
+  const hint = (card) => card.locator(".levels .hint").textContent().then((text) => text.trim());
+  let view = await openCard();
+  assert.equal(await view.card.locator(".segment:disabled").count(), 0);
+  assert.equal(await hint(view.card), "A tap overrides Auto sensor for 30 min");
+  await segment(view.card, "Intensive").click();
+  assert.deepEqual(await view.serviceCalls(), [
+    { domain: "select", service: "select_option", data: { entity_id: "sensor.maico_ventilation_level", option: "intensive" } },
+  ]);
+  await view.update({ current_vent_level: { state: "intensive" }, ventilation_level: { state: "intensive" } });
+  assert.equal(await active(view.card), "Intensive");
+  assert.equal(await isPending(view.card), 0);
+  // A boost still locks the bar.
+  await view.update({ boost_ventilation: { state: "on" } });
+  assert.equal(await view.card.locator(".segment:disabled").count(), 5);
+  assert.equal(await hint(view.card), "Boost is running");
+  await view.close();
+
+  view = await openCard({ states: { vent_level_duration: null }, language: "de" });
+  assert.equal(await hint(view.card), "Antippen übersteuert Auto sensor vorübergehend");
   await view.close();
 });

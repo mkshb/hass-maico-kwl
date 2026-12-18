@@ -53,6 +53,7 @@ export function unitStates(now = FIXED_TIME) {
     current_vent_level: { state: "nominal" },
     boost_ventilation: { state: "off" },
     off_lock: { state: "off" },
+    vent_level_duration: { state: "30", unit: "min", precision: 0 },
     filter_remaining_device: { state: "212", unit: "d", precision: 0 },
     filter_runtime_device: { state: "12", unit: "mo", precision: 0 },
     filter_next_change: { state: "2027-04-26", date: true },

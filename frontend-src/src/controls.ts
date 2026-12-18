@@ -24,8 +24,12 @@ const LEVEL_ICONS: Record<Level, string> = {
   intensive: mdiFanSpeed3,
 };
 
-// In these modes the unit picks the level itself, so the level bar is locked.
-const AUTO_MODES = new Set(["auto_time", "auto_sensor"]);
+// In this mode the unit picks the level itself, so the level bar is locked.
+const AUTO_MODES = new Set(["auto_time"]);
+// In this mode the unit runs a written level at once and keeps its sensor
+// control: the level holds for the ventilation level duration (153), then the
+// unit picks again. The fan entity does the same.
+const OVERRIDE_MODES = new Set(["auto_sensor"]);
 
 // Days per month for the filter interval, which the unit keeps in months.
 const DAYS_PER_MONTH = 30.44;
@@ -84,7 +88,7 @@ function renderLevels(ctx: ControlsContext): TemplateResult | typeof nothing {
   const mode = ctx.shown("mode");
   const auto = mode !== undefined && AUTO_MODES.has(mode);
   // The bar shows the running level, and a tap stores the setpoint. Where the
-  // two differ (auto modes, unit off, boost) a tap would store a level the
+  // two differ (Auto time, unit off, boost) a tap would store a level the
   // unit does not run, so the bar is locked there.
   const lock = auto && modeState
     ? t("level_auto_hint", { mode: hass.formatEntityState(modeState, mode) })
@@ -93,6 +97,9 @@ function renderLevels(ctx: ControlsContext): TemplateResult | typeof nothing {
       : ctx.shown("boost") === "on"
         ? t("level_boost_hint")
         : undefined;
+  const override = lock === undefined && mode !== undefined && OVERRIDE_MODES.has(mode) && modeState
+    ? overrideHint(ctx, hass.formatEntityState(modeState, mode))
+    : undefined;
   const current = ctx.shown("level");
   const pending = ctx.pending("level");
   const offLocked = device.isOn(KEY.offLock) ?? false;
@@ -121,15 +128,23 @@ function renderLevels(ctx: ControlsContext): TemplateResult | typeof nothing {
           </button>`;
         })}
       </div>
-      ${renderLevelHint(ctx, current, lock)}
+      ${renderLevelHint(ctx, current, lock ?? override)}
     </div>
   `;
+}
+
+/** What a tap does in a mode that keeps its own control: override it for a while. */
+function overrideHint(ctx: ControlsContext, mode: string): string {
+  const minutes = ctx.device.number(KEY.ventLevelDuration);
+  return minutes !== undefined && minutes > 0
+    ? localize(ctx.hass, "level_override_hint", { mode, minutes: String(Math.round(minutes)) })
+    : localize(ctx.hass, "level_override_hint_plain", { mode });
 }
 
 function renderLevelHint(
   ctx: ControlsContext,
   current: string | undefined,
-  lock: string | undefined,
+  note: string | undefined,
 ): TemplateResult | typeof nothing {
   const t = (key: StringKey, values?: Record<string, string>) => localize(ctx.hass, key, values);
   const level = current && (LEVELS as readonly string[]).includes(current) ? (current as Level) : undefined;
@@ -141,7 +156,7 @@ function renderLevelHint(
       : level && ctx.narrow
         ? t(`level_${level}`)
         : undefined,
-    lock,
+    note,
   ].filter(Boolean);
   return parts.length ? html`<div class="hint">${parts.join(" · ")}</div>` : nothing;
 }

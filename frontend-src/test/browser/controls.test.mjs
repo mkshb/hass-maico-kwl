@@ -140,6 +140,8 @@ test("the config hides controls, the remaining buttons share the row", async () 
     boost.boundingBox(),
   ]);
   assert.equal(Math.round(button.width), Math.round(row.width), "boost takes the whole row");
+  const tiles = await view.card.locator(".tiles").boundingBox();
+  assert.equal(Math.round(row.y - (tiles.y + tiles.height)), 16, "space above the row");
   await boost.click();
   assert.deepEqual(await view.serviceCalls(), [
     { domain: "switch", service: "turn_on", data: { entity_id: "sensor.maico_boost_ventilation" } },

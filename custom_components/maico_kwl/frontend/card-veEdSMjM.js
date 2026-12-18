@@ -164,6 +164,10 @@ function e(e,t,o,s){var r,a=arguments.length,l=a<3?t:null===s?s=Object.getOwnPro
     align-items: flex-end;
     gap: 8px;
   }
+  /* The mode's label holds the space above the row; without it the row does. */
+  .buttons-only {
+    margin-top: 16px;
+  }
   .buttons-only .button {
     flex: 1 1 0;
   }

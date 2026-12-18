@@ -394,6 +394,10 @@ export const controlStyles = css`
     align-items: flex-end;
     gap: 8px;
   }
+  /* The mode's label holds the space above the row; without it the row does. */
+  .buttons-only {
+    margin-top: 16px;
+  }
   .buttons-only .button {
     flex: 1 1 0;
   }

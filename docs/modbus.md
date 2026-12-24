@@ -57,8 +57,8 @@ rejects the block, each register is probed on its own.
 > - **No model or serial number.** The Maico register map has neither. The device model shown in
 >   Home Assistant is a capability profile built from the registers in use, e.g.
 >   *Maico KWL (EnOcean, CO2, VOC, Summer bypass, ZP1)*. It is not a model name. The
->   type-dependent airflow limits (154 to 156) are not used for it; the airflow numbers always
->   allow 80 to 300 m³/h.
+>   type-dependent airflow limits (154 to 156) are not used for it; they follow the unit model
+>   chosen in the options, see [Airflow limits](entities.md#airflow-limits).
 > - **One device per config entry.** Since there is no serial number, the device is identified by
 >   its config entry, and a second entry with the same host, port and Modbus address is refused.
 > - **Is it a Maico KWL at all?** Before every setup, and on every poll, a few registers every
@@ -107,7 +107,7 @@ documentation after checks on a real unit:
 | 350 to 357, 366 to 373, 755 to 762 (CO2, VOC) | ×10 | ÷10 | as documented; not checked against real readings |
 | 763, 764 (humidity and air quality bus) | 0 to 100 %, 0 to 5000 ppm | not scaled | as documented |
 | 401/402, 403/404, 850 to 869 | High-Word / Low-Word | one unsigned 32-bit value each | as documented |
-| 154 to 156 (airflow setpoints) | limits depend on the unit type | fixed 80 to 300 m³/h | see [Airflow limits](entities.md#airflow-limits) |
+| 154 to 156 (airflow setpoints) | limits depend on the unit type | 80 to 300 m³/h, or the limits set in the options | see [Airflow limits](entities.md#airflow-limits) |
 
 ## Diagnostics
 

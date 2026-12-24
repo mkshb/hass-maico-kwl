@@ -24,7 +24,8 @@ without regard to upper and lower case.
 
 To change host, port or Modbus address later, use **Reconfigure** on the integration. The unit is
 probed again; entities that are still found keep their IDs, names and history. If the connection
-points somewhere else, a manual accessory choice is dropped and detection decides again. The scan
+points somewhere else, a manual accessory choice is dropped and detection decides again; the unit
+model and airflow limits are dropped as well. The scan
 interval, the bus source entities and the power meter are kept. The entry title follows the new host, unless you
 renamed the entry.
 
@@ -35,6 +36,8 @@ Use **Configure** on the integration to:
 - change the **scan interval**,
 - change the **least time between writes** (default `30` seconds, 0 to 300, see
   [How data is updated](#how-data-is-updated)),
+- choose the **unit model**, which sets the limits of the airflow setpoints, or enter the **lowest**
+  and **highest airflow** yourself (see [Airflow limits](entities.md#airflow-limits)),
 - choose the **fitted accessories** (see [Accessories](#accessories)),
 - pick a **source entity** for each "bus" input (room temperature, humidity, air quality), and
 - pick the **power meter** of the unit: a power sensor and, optionally, an energy sensor of a

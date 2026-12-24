@@ -5,18 +5,31 @@ What changed in each version of the Maico KWL integration, newest first. The tex
 
 ## 0.8.1 (2026-12-24)
 
-A maintenance release for Home Assistant 2026.12. Thanks to @samkaksam for the report in #50.
+The limits of the airflow setpoints now fit your unit: choose its model in the options, or enter the
+limits yourself. Also fixes a deprecation warning of Home Assistant 2026.12. Thanks to @crazyrr
+(#47) and @samkaksam (#50) for the reports.
+
+### What's new
+
+- **Unit model in the options.** *Airflow reduced / nominal / intensive* allowed 80 to 300 m³/h on
+  every unit. That was too little for a WS 470 (up to 470 m³/h) and a WS 320 (up to 320 m³/h), and
+  did not fit the WS 160 Flat and WS 170 (40 to 160 m³/h). The unit does not tell its model, so
+  choose it under **Configure** on the integration.
+- **Limits by hand.** *Lowest airflow* and *Highest airflow* replace the limits of the model, for a
+  unit that is not listed. Details:
+  [Airflow limits](https://github.com/mkshb/hass-maico-kwl/blob/main/docs/entities.md#airflow-limits).
 
 ### What changed
 
 - **No more deprecation warning.** Home Assistant 2026.12 logged that `maico_kwl` "calls
   `DeviceInfo.keys()` or unpacks it", which stops working in 2027.12. The integration now
-  registers its device without that. Nothing else changes, and Home Assistant 2026.10 and
-  2026.11 are still supported.
+  registers its device without that. Home Assistant 2026.10 and 2026.11 are still supported.
 
 ### Do I need to do anything?
 
 - **Update and restart.**
+- **WS 470, WS 320, WS 170, WS 160 Flat, WR 310 or WR 410?** Choose your model in the options.
+  Without a choice the limits stay at 80 to 300 m³/h.
 
 ## 0.8.0 (2026-12-18)
 

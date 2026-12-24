@@ -3,6 +3,21 @@
 What changed in each version of the Maico KWL integration, newest first. The text of each
 [GitHub release](https://github.com/mkshb/hass-maico-kwl/releases) is taken from here.
 
+## 0.8.1 (2026-12-24)
+
+A maintenance release for Home Assistant 2026.12. Thanks to @samkaksam for the report in #50.
+
+### What changed
+
+- **No more deprecation warning.** Home Assistant 2026.12 logged that `maico_kwl` "calls
+  `DeviceInfo.keys()` or unpacks it", which stops working in 2027.12. The integration now
+  registers its device without that. Nothing else changes, and Home Assistant 2026.10 and
+  2026.11 are still supported.
+
+### Do I need to do anything?
+
+- **Update and restart.**
+
 ## 0.8.0 (2026-12-18)
 
 The dashboard card can now be set up for a wall display: hide controls, levels and modes, and

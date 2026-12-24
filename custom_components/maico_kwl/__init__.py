@@ -53,7 +53,7 @@ from .discovery import (
     present_from_cache,
     registers_in_use,
 )
-from .entity import ORPHANED, maico_device_info
+from .entity import ORPHANED, maico_device_fields
 from .issues import (
     async_delete_issues,
     async_update_issues,
@@ -163,7 +163,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: MaicoConfigEntry) -> boo
 
         # Before the feeder starts: its logbook entries name the device.
         dr.async_get(hass).async_get_or_create(
-            config_entry_id=entry.entry_id, **maico_device_info(entry, coordinator)
+            config_entry_id=entry.entry_id, **maico_device_fields(entry, coordinator)
         )
 
         feeds = [

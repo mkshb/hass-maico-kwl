@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from datetime import datetime
+from typing import TypedDict
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory, Platform
@@ -105,15 +106,41 @@ def _async_enable_returned_entities(
             ent_reg.async_update_entity(entity_id, disabled_by=None)
 
 
+class DeviceFields(TypedDict):
+    """What the integration tells the device registry about the unit."""
+
+    identifiers: set[tuple[str, str]]
+    manufacturer: str
+    name: str
+    model: str
+
+
+def maico_device_fields(
+    entry: ConfigEntry, coordinator: MaicoCoordinator
+) -> DeviceFields:
+    """Fields of the one device every entity of an entry belongs to.
+
+    A plain dict for the device registry: since Home Assistant 2026.12 unpacking
+    a DeviceInfo is deprecated, and 2026.10 has no DeviceInfo.as_dict() yet.
+    """
+    return {
+        "identifiers": {(DOMAIN, entry.entry_id)},
+        "manufacturer": MANUFACTURER,
+        "name": entry.title or DEFAULT_NAME,
+        "model": coordinator.profile.get("model", DEFAULT_NAME),
+    }
+
+
 def maico_device_info(
     entry: ConfigEntry, coordinator: MaicoCoordinator
 ) -> DeviceInfo:
-    """The one device every entity of an entry belongs to."""
+    """The device info of the entities, see maico_device_fields."""
+    fields = maico_device_fields(entry, coordinator)
     return DeviceInfo(
-        identifiers={(DOMAIN, entry.entry_id)},
-        manufacturer=MANUFACTURER,
-        name=entry.title or DEFAULT_NAME,
-        model=coordinator.profile.get("model", DEFAULT_NAME),
+        identifiers=fields["identifiers"],
+        manufacturer=fields["manufacturer"],
+        name=fields["name"],
+        model=fields["model"],
     )
 
 

@@ -10,7 +10,7 @@ import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -24,6 +24,7 @@ from custom_components.maico_kwl.const import (
     CONF_ROOM_TEMP_SOURCE_ENTITY,
     CONF_SLAVE,
     DOMAIN,
+    MANUFACTURER,
 )
 from custom_components.maico_kwl.coordinator import build_blocks
 from custom_components.maico_kwl.discovery import async_discover
@@ -56,6 +57,25 @@ async def test_setup_and_unload(
     await hass.async_block_till_done()
     assert config_entry.state is ConfigEntryState.NOT_LOADED
     assert device.open_connections == 0
+
+
+async def test_setup_does_not_unpack_device_info(
+    hass: HomeAssistant,
+    device: FakeDevice,
+    config_entry,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The device is registered without the deprecated use of DeviceInfo (#50)."""
+    await setup_entry(hass, config_entry)
+    assert config_entry.state is ConfigEntryState.LOADED
+
+    [registered] = dr.async_entries_for_config_entry(
+        dr.async_get(hass), config_entry.entry_id
+    )
+    assert registered.identifiers == {(DOMAIN, config_entry.entry_id)}
+    assert registered.manufacturer == MANUFACTURER
+    assert registered.name == config_entry.title
+    assert "device infos are dataclasses" not in caplog.text
 
 
 async def test_setup_retry_when_unreachable(

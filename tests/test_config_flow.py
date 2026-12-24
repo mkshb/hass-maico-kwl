@@ -17,6 +17,9 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.maico_kwl.const import (
     CONF_ACCESSORIES,
     CONF_ACCESSORIES_OFFERED,
+    CONF_AIRFLOW_MAX,
+    CONF_AIRFLOW_MIN,
+    CONF_AIRFLOW_MODEL,
     CONF_DISCOVERY,
     CONF_ENERGY_SOURCE_ENTITY,
     CONF_HOST,
@@ -341,6 +344,59 @@ async def test_options_flow_meter_sources(
         assert marker.description == {"suggested_value": value}
 
 
+async def test_options_flow_airflow_limits(
+    hass: HomeAssistant, device: FakeDevice, config_entry
+) -> None:
+    """The model sets the limits of the airflow setpoints, by hand they win."""
+    await setup_entry(hass, config_entry)
+    number = entity_id(hass, config_entry, "number", "airflow_intensive")
+
+    def limits() -> tuple[float, float]:
+        attributes = hass.states.get(number).attributes
+        return attributes["min"], attributes["max"]
+
+    async def configure(**options: str | int) -> dict:
+        result = await hass.config_entries.options.async_init(config_entry.entry_id)
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], options
+        )
+        await hass.async_block_till_done()
+        return result
+
+    assert limits() == (80, 300)
+
+    await configure(airflow_model="ws_470")
+    assert config_entry.options[CONF_AIRFLOW_MODEL] == "ws_470"
+    assert limits() == (80, 470)
+    await hass.services.async_call(
+        "number", "set_value", {ATTR_ENTITY_ID: number, "value": 380}, blocking=True
+    )
+    assert device.registers[156] == 380
+
+    await configure(airflow_model="ws_470", airflow_min=100, airflow_max=400)
+    assert limits() == (100, 400)
+
+    # The lowest must stay below the highest, also against the model's limit.
+    result = await configure(airflow_model="ws_160_170", airflow_min=200)
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "airflow_limits"}
+    marker = next(k for k in result["data_schema"].schema if k == CONF_AIRFLOW_MIN)
+    assert marker.description == {"suggested_value": 200}
+    assert limits() == (100, 400)
+    # The form shown again takes the corrected values.
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_AIRFLOW_MODEL: "ws_160_170"}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert limits() == (40, 160)
+
+    # Cleared fields: the general limits again.
+    await configure()
+    assert CONF_AIRFLOW_MODEL not in config_entry.options
+    assert limits() == (80, 300)
+
+
 async def test_options_flow_accessories(
     hass: HomeAssistant, device: FakeDevice, config_entry
 ) -> None:
@@ -498,6 +554,9 @@ async def test_reconfigure_drops_the_accessory_choice_of_another_unit(
             **config_entry.options,
             CONF_ACCESSORIES: ["room_filter"],
             CONF_ACCESSORIES_OFFERED: ["room_filter"],
+            CONF_AIRFLOW_MODEL: "ws_470",
+            CONF_AIRFLOW_MIN: 90,
+            CONF_AIRFLOW_MAX: 400,
         },
     )
     await hass.async_block_till_done()
@@ -509,6 +568,10 @@ async def test_reconfigure_drops_the_accessory_choice_of_another_unit(
     await hass.async_block_till_done()
     assert CONF_ACCESSORIES not in config_entry.options
     assert CONF_ACCESSORIES_OFFERED not in config_entry.options
+    # Nor do the airflow limits of the old unit.
+    assert not {CONF_AIRFLOW_MODEL, CONF_AIRFLOW_MIN, CONF_AIRFLOW_MAX} & set(
+        config_entry.options
+    )
 
 
 async def test_reconfigure_keeps_a_detected_filter_of_the_same_unit_only(

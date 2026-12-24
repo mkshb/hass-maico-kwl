@@ -49,6 +49,9 @@
         "data": {
           "scan_interval": "Scan interval (seconds)",
           "write_gap": "Least time between writes (seconds)",
+          "airflow_model": "Unit model",
+          "airflow_min": "Lowest airflow (m³/h)",
+          "airflow_max": "Highest airflow (m³/h)",
           "accessories": "Fitted accessories",
           "room_temp_source_entity": "Room temperature source entity",
           "humidity_source_entity": "Humidity source entity",
@@ -59,6 +62,9 @@
         "data_description": {
           "scan_interval": "How often the values are read from the unit. 30 seconds is enough for most uses.",
           "write_gap": "Changes are sent to the unit at least this far apart; a second change waits until then. Some units drop the connection and lose the values when writes follow each other within a few seconds. 0 sends at once.",
+          "airflow_model": "Sets the limits of the three airflow setpoints, the unit does not tell its model. Without a choice they are 80 to 300 m³/h. The letters after the number (K, KBET, etc.) make no difference.",
+          "airflow_min": "Only fill in if the limit of your unit differs from its model. Empty: the limit of the model.",
+          "airflow_max": "Only fill in if the limit of your unit differs from its model. Empty: the limit of the model. Do not set more than your unit allows.",
           "accessories": "Preselected from what the integration detected on the unit. Entities of accessories that are not selected are removed.",
           "room_temp_source_entity": "Temperature sensor whose value is sent to the unit as room temperature. Only used by the unit if the room temperature source is set to \"Bus\".",
           "humidity_source_entity": "Humidity sensor whose value is sent to the unit. Only used if the unit is configured to take the humidity over the bus.",
@@ -67,6 +73,9 @@
           "energy_source_entity": "Energy sensor (kWh) of the same meter. Optional: without it the power is integrated over time."
         }
       }
+    },
+    "error": {
+      "airflow_limits": "The lowest airflow must be below the highest. An empty field uses the limit of the model, or 80 and 300 m³/h without one."
     }
   },
   "entity": {
@@ -691,6 +700,14 @@
         "external_room_sensor": "External room temperature sensor",
         "ptc_heater": "PTC heater",
         "zp1": "ZP1 extension module"
+      }
+    },
+    "airflow_model": {
+      "options": {
+        "ws_160_170": "WS 160 Flat, WS 170 (40 to 160 m³/h)",
+        "ws_300": "WS 300 Flat (80 to 300 m³/h)",
+        "ws_320": "WS 320, WR 310 (80 to 320 m³/h)",
+        "ws_470": "WS 470, WR 410 (80 to 470 m³/h)"
       }
     }
   }

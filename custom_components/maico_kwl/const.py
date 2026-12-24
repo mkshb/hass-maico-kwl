@@ -14,6 +14,14 @@ CONF_SCAN_INTERVAL = "scan_interval"
 # Least time between two writes to the unit, in seconds (option).
 CONF_WRITE_GAP = "write_gap"
 
+# Limits of the airflow setpoints (options): the unit's model, a key of
+# AIRFLOW_LIMITS in register_defs.py, and limits that replace those of the model.
+CONF_AIRFLOW_MODEL = "airflow_model"
+CONF_AIRFLOW_MIN = "airflow_min"
+CONF_AIRFLOW_MAX = "airflow_max"
+# Highest limit the options accept, in m³/h.
+MAX_AIRFLOW = 1000
+
 # Result of the last discovery, stored in the entry data (see discovery.py).
 CONF_DISCOVERY = "discovery"
 

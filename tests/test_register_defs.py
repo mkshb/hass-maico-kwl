@@ -167,6 +167,17 @@ def test_writable_ranges_fit_the_data_type() -> None:
                 assert low <= round(limit / reg.scale) <= high, reg.key
 
 
+def test_airflow_limits_of_the_model_and_by_hand() -> None:
+    """Limits set by hand replace those of the model one by one."""
+    assert rd.airflow_limits(None) == (80, 300)
+    assert rd.airflow_limits("ws_160_170") == (40, 160)
+    assert rd.airflow_limits("ws_470") == (80, 470)
+    assert rd.airflow_limits("ws_470", high=400) == (80, 400)
+    assert rd.airflow_limits(None, low=50) == (50, 300)
+    assert rd.airflow_limits("from_a_newer_version") == (80, 300)
+    assert set(rd.AIRFLOW_SETPOINTS) <= set(rd.REGISTERS_BY_KEY)
+
+
 def test_encode_rounds_half_away_from_zero() -> None:
     """As Home Assistant shows the source, so "(sent)" matches it."""
     humidity = rd.REGISTERS_BY_KEY["humidity_bus"]

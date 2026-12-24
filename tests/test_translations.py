@@ -13,6 +13,7 @@ from homeassistant.core import HomeAssistant
 from custom_components.maico_kwl.const import DOMAIN
 from custom_components.maico_kwl.register_defs import (
     ACCESSORIES,
+    AIRFLOW_LIMITS,
     FAULT_BITS,
     NOTICE_BITS,
 )
@@ -120,3 +121,12 @@ def test_every_code_bit_is_named(name: str, key: str, bits: dict[int, str]) -> N
     """Each fault and notice bit reads as text in the "active" attribute."""
     active = _load(name)["entity"]["sensor"][key]["state_attributes"]["active"]
     assert active["state"].keys() == set(bits.values())
+
+
+@pytest.mark.parametrize("name", FILES)
+def test_every_airflow_model_is_named_with_its_limits(name: str) -> None:
+    """The options name every model, with the limits it stands for."""
+    texts = _load(name)["selector"]["airflow_model"]["options"]
+    assert set(texts) == set(AIRFLOW_LIMITS)
+    for key, (low, high) in AIRFLOW_LIMITS.items():
+        assert re.search(rf"\({low} \w+ {high} m³/h\)$", texts[key]), key

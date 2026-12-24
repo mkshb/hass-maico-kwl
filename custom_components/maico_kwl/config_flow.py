@@ -30,6 +30,9 @@ from .const import (
     BUS_FEEDS,
     CONF_ACCESSORIES,
     CONF_ACCESSORIES_OFFERED,
+    CONF_AIRFLOW_MAX,
+    CONF_AIRFLOW_MIN,
+    CONF_AIRFLOW_MODEL,
     CONF_DISCOVERY,
     CONF_HOST,
     CONF_PORT,
@@ -42,6 +45,7 @@ from .const import (
     DEFAULT_SLAVE,
     DEFAULT_WRITE_GAP,
     DOMAIN,
+    MAX_AIRFLOW,
     MAX_WRITE_GAP,
     METER_SOURCES,
 )
@@ -54,7 +58,7 @@ from .discovery import (
     present_from_cache,
 )
 from .modbus_hub import MaicoModbusError, MaicoModbusHub
-from .register_defs import ACCESSORIES
+from .register_defs import ACCESSORIES, AIRFLOW_LIMITS, airflow_limits
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -196,12 +200,19 @@ class MaicoConfigFlow(ConfigFlow, domain=DOMAIN):
                 if title == f"{DEFAULT_NAME} ({entry.data[CONF_HOST]})":
                     title = f"{DEFAULT_NAME} ({host})"
                 # A new connection may lead to another unit: the accessories
-                # chosen for the old one no longer apply, detection decides.
+                # chosen for the old one no longer apply, detection decides. Nor
+                # do its airflow limits.
                 options = dict(entry.options)
                 same_unit = (host, port, slave) == _connection(entry.data)
                 if not same_unit:
-                    options.pop(CONF_ACCESSORIES, None)
-                    options.pop(CONF_ACCESSORIES_OFFERED, None)
+                    for key in (
+                        CONF_ACCESSORIES,
+                        CONF_ACCESSORIES_OFFERED,
+                        CONF_AIRFLOW_MODEL,
+                        CONF_AIRFLOW_MIN,
+                        CONF_AIRFLOW_MAX,
+                    ):
+                        options.pop(key, None)
                 # A loaded entry is reloaded by its update listener; reloading
                 # here as well would set the unit up twice. An entry that
                 # failed to set up (retrying, or in error) has no listener, so
@@ -252,8 +263,15 @@ class MaicoConfigFlow(ConfigFlow, domain=DOMAIN):
         return MaicoOptionsFlow(config_entry)
 
 
+def _optional(key: str, opts: Mapping[str, Any]) -> probatio.Marker:
+    """A field that can be cleared, with the current value as suggestion."""
+    if (current := opts.get(key)) is None:
+        return probatio.Optional(key)
+    return probatio.Optional(key, description={"suggested_value": current})
+
+
 class MaicoOptionsFlow(OptionsFlow):
-    """Scan interval, fitted accessories, bus feed and meter sources."""
+    """Scan interval, airflow limits, accessories, bus feed and meter sources."""
 
     def __init__(self, config_entry: MaicoConfigEntry) -> None:
         self._entry = config_entry
@@ -263,9 +281,23 @@ class MaicoOptionsFlow(OptionsFlow):
     ) -> ConfigFlowResult:
         cache = self._entry.data.get(CONF_DISCOVERY) or {}
         offered = offered_accessories(present_from_cache(cache) or set())
-        opts = self._entry.options
+        opts: Mapping[str, Any] = self._entry.options
+        accessories = sorted(active_accessories(cache, opts) & offered)
+        errors: dict[str, str] = {}
 
         if user_input is not None:
+            low, high = airflow_limits(
+                user_input.get(CONF_AIRFLOW_MODEL),
+                user_input.get(CONF_AIRFLOW_MIN),
+                user_input.get(CONF_AIRFLOW_MAX),
+            )
+            if low >= high:
+                errors["base"] = "airflow_limits"
+                # Show the form again with what was entered.
+                opts = user_input
+                accessories = user_input.get(CONF_ACCESSORIES, accessories)
+
+        if user_input is not None and not errors:
             # Keys left empty are omitted -> the corresponding feed is cleared.
             data = dict(user_input)
             if not offered:
@@ -297,13 +329,21 @@ class MaicoOptionsFlow(OptionsFlow):
                 probatio.Coerce(int), probatio.Range(min=0, max=MAX_WRITE_GAP)
             ),
         }
+        # Empty means the general limits, or those of the model.
+        airflow_limit = probatio.All(
+            probatio.Coerce(int), probatio.Range(min=1, max=MAX_AIRFLOW)
+        )
+        fields[_optional(CONF_AIRFLOW_MODEL, opts)] = SelectSelector(
+            SelectSelectorConfig(
+                options=list(AIRFLOW_LIMITS),
+                mode=SelectSelectorMode.DROPDOWN,
+                translation_key="airflow_model",
+            )
+        )
+        fields[_optional(CONF_AIRFLOW_MIN, opts)] = airflow_limit
+        fields[_optional(CONF_AIRFLOW_MAX, opts)] = airflow_limit
         if offered:
-            fields[
-                probatio.Optional(
-                    CONF_ACCESSORIES,
-                    default=sorted(active_accessories(cache, opts) & offered),
-                )
-            ] = SelectSelector(
+            fields[probatio.Optional(CONF_ACCESSORIES, default=accessories)] = SelectSelector(
                 SelectSelectorConfig(
                     options=[acc.key for acc in ACCESSORIES if acc.key in offered],
                     multiple=True,
@@ -320,14 +360,8 @@ class MaicoOptionsFlow(OptionsFlow):
                 if device_class
                 else EntitySelectorConfig(domain="sensor")
             )
-            current = opts.get(conf_key)
-            marker = (
-                probatio.Optional(conf_key, description={"suggested_value": current})
-                if current
-                else probatio.Optional(conf_key)
-            )
-            fields[marker] = EntitySelector(config)
+            fields[_optional(conf_key, opts)] = EntitySelector(config)
 
         return self.async_show_form(
-            step_id="init", data_schema=probatio.Schema(fields)
+            step_id="init", data_schema=probatio.Schema(fields), errors=errors
         )

@@ -91,12 +91,27 @@ appears at a deviation of more than 5 minutes.
 
 ## Airflow limits
 
-The *Airflow reduced / nominal / intensive* numbers allow 80 to 300 m³/h, the general limits of the
-Maico Modbus documentation. According to it the limits depend on the unit type, and there is no
-register that tells them, so your unit may allow less. Set the airflows within the limits the
-manufacturer or your installer gives for your unit. Whether the unit refuses a value outside its
-own limits, cuts it to them or takes it as it is, has not been checked yet; if a value springs back
-after the next update, the unit did not take it.
+The limits of the *Airflow reduced / nominal / intensive* numbers depend on the unit type, and there
+is no register that tells it. Choose your **unit model** under **Configure** on the integration (see
+[Options](configuration.md#options)); the letters after the number (K, KBET, etc.) make no
+difference:
+
+| Unit model | Airflow setpoints |
+|---|---|
+| not chosen | 80 to 300 m³/h, the general limits of the Maico Modbus documentation |
+| WS 160 Flat, WS 170 | 40 to 160 m³/h |
+| WS 300 Flat | 80 to 300 m³/h |
+| WS 320, WR 310 | 80 to 320 m³/h |
+| WS 470, WR 410 | 80 to 470 m³/h |
+
+The values are those of Maico's data sheets; for the WS 170 and the WR 310 they are the airflow range
+of the unit. If your unit is not listed or has other limits, enter the **lowest** and **highest
+airflow** there yourself: each of them replaces the limit of the model.
+
+Keep reduced below nominal and nominal below intensive, as Maico's data sheets require; the
+integration does not check that. Whether the unit refuses a value outside its own limits, cuts it to
+them or takes it as it is, has not been checked yet; if a value springs back after the next update,
+the unit did not take it.
 
 > [!CAUTION]
 > Writable entities change real settings on the unit. Settings written to the unit stay there,

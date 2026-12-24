@@ -7,9 +7,16 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .const import CONF_AIRFLOW_MAX, CONF_AIRFLOW_MIN, CONF_AIRFLOW_MODEL
 from .coordinator import MaicoConfigEntry, MaicoCoordinator
 from .entity import MaicoEntity, async_add_maico_entities
-from .register_defs import NUMBER, REGISTERS_BY_KEY, RegisterDef
+from .register_defs import (
+    AIRFLOW_SETPOINTS,
+    NUMBER,
+    REGISTERS_BY_KEY,
+    RegisterDef,
+    airflow_limits,
+)
 
 # Send actions to the unit one at a time.
 PARALLEL_UPDATES = 1
@@ -52,6 +59,12 @@ class MaicoNumber(MaicoEntity, NumberEntity):
     ) -> None:
         super().__init__(coordinator, entry, reg)
         _apply_number_attrs(self, reg)
+        if reg.key in AIRFLOW_SETPOINTS:
+            self._attr_native_min_value, self._attr_native_max_value = airflow_limits(
+                entry.options.get(CONF_AIRFLOW_MODEL),
+                entry.options.get(CONF_AIRFLOW_MIN),
+                entry.options.get(CONF_AIRFLOW_MAX),
+            )
 
     @property
     def native_value(self) -> float | None:

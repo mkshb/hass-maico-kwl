@@ -50,6 +50,30 @@ MONTHS = "mo"
 # A decoded register value: a number, or the unit's clock.
 type RegisterValue = float | int | datetime
 
+# Airflow setpoints (154-156). Their limits depend on the unit type, which no
+# register tells: the option takes the model, with the limits (min, max) in m3/h
+# of Maico's data sheets. Without a model those of docs/modbus.csv apply.
+AIRFLOW_SETPOINTS = ("airflow_reduced", "airflow_nominal", "airflow_intensive")
+AIRFLOW_DEFAULT_LIMITS = (80, 300)
+AIRFLOW_LIMITS = {
+    "ws_160_170": (40, 160),
+    "ws_300": (80, 300),
+    "ws_320": (80, 320),
+    "ws_470": (80, 470),
+}
+
+
+def airflow_limits(
+    model: str | None, low: int | None = None, high: int | None = None
+) -> tuple[int, int]:
+    """Limits of the airflow setpoints: low and high replace those of the model."""
+    model_low, model_high = AIRFLOW_LIMITS.get(model or "", AIRFLOW_DEFAULT_LIMITS)
+    return (
+        model_low if low is None else low,
+        model_high if high is None else high,
+    )
+
+
 # Enum maps (raw value -> option slug). The slug is the canonical state stored by
 # HA; its display text is translated via entity .../state/<slug> in the translation
 # files (translations/en.json, translations/de.json).
@@ -340,14 +364,14 @@ REGISTERS: list[RegisterDef] = [
                 writable=True, unit=MINUTES, native_min=5, native_max=90,
                 native_step=1, entity_category=CONFIG),
     RegisterDef("airflow_reduced", 154, "Airflow reduced", NUMBER, writable=True,
-                unit=M3H, device_class="volume_flow_rate", native_min=80,
-                native_max=300, native_step=1, entity_category=CONFIG),
+                unit=M3H, device_class="volume_flow_rate", native_min=AIRFLOW_DEFAULT_LIMITS[0],
+                native_max=AIRFLOW_DEFAULT_LIMITS[1], native_step=1, entity_category=CONFIG),
     RegisterDef("airflow_nominal", 155, "Airflow nominal", NUMBER, writable=True,
-                unit=M3H, device_class="volume_flow_rate", native_min=80,
-                native_max=300, native_step=1, entity_category=CONFIG),
+                unit=M3H, device_class="volume_flow_rate", native_min=AIRFLOW_DEFAULT_LIMITS[0],
+                native_max=AIRFLOW_DEFAULT_LIMITS[1], native_step=1, entity_category=CONFIG),
     RegisterDef("airflow_intensive", 156, "Airflow intensive", NUMBER,
                 writable=True, unit=M3H, device_class="volume_flow_rate",
-                native_min=80, native_max=300, native_step=1,
+                native_min=AIRFLOW_DEFAULT_LIMITS[0], native_max=AIRFLOW_DEFAULT_LIMITS[1], native_step=1,
                 entity_category=CONFIG),
     RegisterDef("filter_reset_device", 157, "Reset device filter", BUTTON,
                 writable=True, entity_category=CONFIG),

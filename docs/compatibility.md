@@ -63,8 +63,8 @@ retried, see [Troubleshooting](troubleshooting.md#failed-to-connect-during-setup
 
 - **No model detection**: the device model shown in Home Assistant is a capability profile, not a
   model name, see [Discovery and its limits](modbus.md#discovery-and-its-limits).
-- **Airflow limits** depend on the unit type, which the integration cannot read, see
-  [Airflow limits](entities.md#airflow-limits).
+- **Airflow limits** depend on the unit type, which the integration cannot read: choose your unit
+  model in the options, see [Airflow limits](entities.md#airflow-limits).
 - **Register addressing** is assumed to be 0-based, see
   [Register addressing](modbus.md#register-addressing).
 - **Proxies can hide missing registers**, so discovery cannot filter them, see

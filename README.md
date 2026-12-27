@@ -17,8 +17,9 @@ comes with it.
 
 > [!NOTE]
 > This is an unofficial community project and is **not affiliated with Maico
-> Elektroapparate-Fabrik GmbH**. It is in daily use and covered by automated tests, but so far it
-> has only been tested with a single unit. Reports from other units are very welcome, see
+> Elektroapparate-Fabrik GmbH**. It is in daily use and covered by automated tests, but it is
+> developed on a single unit. Users have reported on a few more, see
+> [Tested units](docs/compatibility.md#tested-units). Reports from other units are very welcome, see
 > [Support and contributing](#support-and-contributing).
 
 <table>

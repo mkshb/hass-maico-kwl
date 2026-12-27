@@ -10,8 +10,7 @@
 - Units without some of the optional parts (EnOcean, ZP1, brine ground heat exchanger, extra
   sensors) are supported: registers the unit does not implement get no entity, and accessories that
   answer anyway are left out as described under [Accessories](configuration.md#accessories).
-- Tested so far with **one unit**, connected through a Modbus TCP proxy. Reports from other models
-  are welcome, see [Support and contributing](../README.md#support-and-contributing).
+- Units that are known to work are listed under [Tested units](#tested-units).
 - Not supported: Modbus RTU (serial) and other Maico product lines with a different register map.
   The register lists of other Maico products in this folder are reference material only, see
   [Register map files](modbus.md#register-map-files).
@@ -19,6 +18,21 @@
 The integration cannot tell which model it talks to, since the Maico register map has neither a
 model nor a serial number. It shows a capability profile instead, see
 [Discovery and its limits](modbus.md#discovery-and-its-limits).
+
+### Tested units
+
+The integration is developed on one unit behind a Modbus TCP proxy. Users have reported on these
+units:
+
+| Unit | Firmware | Integration | Connection | Report |
+|---|---|---|---|---|
+| WS 320 | 3.0.0 | 0.8.1 | not stated | Everything works ([#52](https://github.com/mkshb/hass-maico-kwl/issues/52)) |
+| WS 320 KBRET | not stated | 0.8.0 | direct | In use; reported a deprecation warning of Home Assistant ([#50](https://github.com/mkshb/hass-maico-kwl/issues/50)) |
+| WS 320 KBET | not stated | 0.5.1 | direct | In use; writes in quick succession dropped the connection, changes are spaced out since ([#40](https://github.com/mkshb/hass-maico-kwl/issues/40)) |
+| WS 470 KBET | not stated | 0.7.0 | direct | In use; needs the [unit model](entities.md#airflow-limits) chosen for airflows above 300 m³/h, possible since 0.8.1 ([#47](https://github.com/mkshb/hass-maico-kwl/issues/47)) |
+
+Is your unit missing, or does it behave differently? Reports are welcome, also when everything
+works, see [Support and contributing](../README.md#support-and-contributing).
 
 ## Requirements
 
@@ -50,8 +64,8 @@ The Maico KWL accepts only **one** Modbus TCP connection at a time; it silently 
   unit and its clients: it keeps the one connection to the unit and lets several clients share it.
 
 > [!NOTE]
-> The integration is developed and tested behind such a proxy. Reports from units connected
-> directly are welcome.
+> The integration is developed behind such a proxy. Users also run it with the unit connected
+> directly, see [Tested units](#tested-units).
 
 Entries of this integration and other integrations that take their connection from the Modbus
 integration of Home Assistant share one connection for the same host and port. It shows up in the
